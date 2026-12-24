@@ -43,8 +43,26 @@ docker compose down        # 이 프로젝트의 컨테이너·네트워크만 �
   - 의도적 손상 첨부 목록(현재 1009번 `지원기준.pdf`, 모집 중 공지)
 - 모집 상태 기준일: `REFERENCE_DATE` (기본 2026-12-28). 마감 시각은 Asia/Seoul(+09:00) 기준으로 보존
 
+## PostgreSQL (포트 5432, 127.0.0.1 전용)
+
+```powershell
+copy .env.example .env      # 비밀번호를 바꿔 사용 (.env는 커밋 금지)
+.venv\Scripts\python -m pip install -r backend\requirements.txt
+docker compose up -d postgres
+.venv\Scripts\python -m alembic upgrade head
+```
+
+- 테이블: `sources`, `notices`, `attachments`, `notice_meta`, `crawl_runs` (`backend/db/models.py`)
+- 마이그레이션: `backend/db/migrations/versions/` (스키마 변경은 Alembic으로만)
+- 검색·수집 대상 출처: `ENABLED_SOURCES` (기본 `mock_site`)
+- 개발 데이터 보존을 위해 `docker compose down -v`는 사용하지 않는다.
+
 ## 테스트
 
 ```powershell
 .venv\Scripts\python -m pytest
 ```
+
+- DB 테스트는 `TEST_DATABASE_URL`(이름이 `_test`로 끝나는 별도 DB)만 사용한다. 없으면 자동 생성한다.
+- 테스트 DB가 설정되지 않았거나 PostgreSQL이 꺼져 있으면 DB 테스트는 건너뛴다.
+  테스트 DB가 개발 DB와 같으면 DB 테스트를 중단하고 오류로 보고한다.

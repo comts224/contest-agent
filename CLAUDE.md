@@ -9,7 +9,9 @@
 
 - Frontend: React + Vite
 - Backend: Python + FastAPI
-- Database: PostgreSQL
+- Database: PostgreSQL 17 (Docker), SQLAlchemy 2 + psycopg 3 동기 방식, Alembic 마이그레이션
+- 포트: 가상 서버 8100 / 백엔드 8200 / 프론트엔드 5273 / PostgreSQL 5432 (127.0.0.1에만 노출)
+  - 이 PC의 다른 프로젝트(jcodequest: 8000·8001·8002·5173·6010)는 변경·종료하지 않는다.
 - AI: Gemini API, Agent는 Function Calling + 직접 구현한 Controller
 - 가상 공지 서버: FastAPI + Jinja2
 - 개발 환경: Docker Compose
@@ -23,7 +25,26 @@
 - 모집 상태(예정/진행/마감)는 저장하지 않고 기준일로 계산한다.
   기준일은 `REFERENCE_DATE`로 바꿀 수 있다(시연 기본값 2026-12-28).
 - 신청 마감 시각이 있으면 시각까지 보존한다. 시간대는 Asia/Seoul(+09:00) 기준이다.
+  - 마감 시각이 없는 공고는 당일 23:59:59(Asia/Seoul)까지로 계산하되(`apply_end_at`),
+    원문에 시각이 없었음을 `apply_end_time_specified=false`로 남겨 사용자에게 구분해 표시한다.
 - 첨부파일은 PDF·HWPX를 우선 지원한다. 파싱 실패는 실패로 명시한다.
+  손상 PDF가 파서의 복구 기능으로 열려도 불완전 정보인지 판단할 수 있어야 한다(`parse_status='partial'`).
+
+## DB 규칙
+
+- 스키마 변경은 반드시 Alembic 마이그레이션(`backend/db/migrations/versions`)으로 한다.
+  자동 생성 파일은 사람이 검토한 뒤 커밋한다. 모델과 마이그레이션 불일치는 테스트가 잡는다.
+- 분류값 등 열거형은 PostgreSQL ENUM이 아니라 TEXT + CHECK로 정의한다.
+- `ENABLED_SOURCES`(환경변수)가 검색·수집 대상 출처의 유일한 스위치다. DB에는 enabled 컬럼을 두지 않는다.
+  `sources.is_mock`은 '가상 데이터' 표시용이다.
+- 개인정보(이메일·전화번호 등)는 HTML·텍스트 모두에서 제거한 뒤 저장한다(제거 로직은 수집기 단계에서 구현).
+- 첨부파일 내용 변경은 SHA-256으로 감지한다(이름·URL이 같아도).
+- `notice_meta.analysis_input(_hash)`: 분석 당시 입력 스냅샷. 첨부는 (filename, source_url) 순으로 정렬하고
+  다운로드 상태를 포함한다. 현재 값과 다르면 오래된 분석이며 사유(내용 변경·다운로드 실패·추가·삭제·본문 변경)를 구분한다.
+- 테스트는 `TEST_DATABASE_URL`의 테스트 DB만 쓴다. 이름이 `_test`로 끝나야 하고 개발 DB와 이름이 같으면 중단한다.
+  downgrade·삭제 테스트는 실행 직전에 `current_database()`를 다시 확인한다.
+- 실제 비밀번호는 `.env`에만 둔다(커밋 금지). 접속 주소는 `127.0.0.1`을 쓴다(Windows의 localhost IPv6 지연 회피).
+- 개발 DB 볼륨을 지우는 명령(`docker compose down -v` 등)은 실행하지 않는다.
 - 최근 목록에서 사라졌다는 이유만으로 공지를 삭제·비활성화하지 않는다.
 - 변경 이력 저장은 초기 버전에서 하지 않는다.
 
@@ -50,6 +71,7 @@
 - `mock_site/` — 가상 공지 서버 (독립 실행, 포트 8100)
 - `tools/mock_data/` — 가상 공지 작성 원본, 데이터·첨부파일 생성 스크립트
 - `eval/` — 평가용 정답 데이터와 그 검증 테스트
+- `backend/` — 서비스 백엔드. 현재 `config.py`(환경 설정), `db/`(모델·세션·해시·저장 헬퍼·마이그레이션)
 - Docker Compose 프로젝트 이름은 `contest-agent`로 고정한다(다른 프로젝트와 리소스 분리).
 
 ## 자주 쓰는 명령
@@ -57,6 +79,8 @@
 ```
 .venv\Scripts\python -m tools.mock_data.build          # 가상 데이터 재생성
 .venv\Scripts\python -m tools.mock_data.attachments    # 첨부파일(PDF·HWPX) 재생성 (Windows 맑은 고딕 필요)
-.venv\Scripts\python -m pytest                          # 전체 테스트
+.venv\Scripts\python -m pytest                          # 전체 테스트 (DB 테스트는 PostgreSQL 실행 시)
+docker compose up -d postgres                            # DB 실행
+.venv\Scripts\python -m alembic upgrade head            # 개발 DB에 마이그레이션 적용
 .venv\Scripts\python -m uvicorn mock_site.app:app --port 8100 --reload
 ```

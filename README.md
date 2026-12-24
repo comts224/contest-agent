@@ -1,0 +1,50 @@
+# contest-agent
+
+교내 공지 탐색·지원 준비 AI Agent (전북대학교 AI Agent 활용 문제해결 경진대회 출품 예정).
+
+> 현재 단계: **가상 공지 서버** 구축. 실제 학교 홈페이지는 허락 전까지 수집하지 않는다.
+
+## 개발 환경
+
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\python -m pip install -r mock_site\requirements-dev.txt
+```
+
+## 가상 공지 서버 (포트 8100)
+
+```powershell
+# 로컬 실행
+.venv\Scripts\python -m uvicorn mock_site.app:app --port 8100 --reload
+
+# 변경 시나리오(수정 2건·신규 2건·목록 제외 1건)
+$env:MOCK_SCENARIO="updated"; .venv\Scripts\python -m uvicorn mock_site.app:app --port 8100
+
+# Docker (Docker Desktop 실행 필요, compose 프로젝트 이름: contest-agent)
+docker compose up -d --build mock_site
+docker compose down        # 이 프로젝트의 컨테이너·네트워크만 내림
+```
+
+| 경로 | 설명 |
+|---|---|
+| `/notices?category=&q=&page=` | 목록(10건/페이지), 분류·검색 |
+| `/notices/{id}` | 상세 |
+| `/files/{id}/{파일명}` | 첨부 다운로드 |
+| `/robots.txt`, `/health` | 크롤러 규칙, 상태 확인 |
+
+## 가상 데이터
+
+- 작성 원본: `tools/mock_data/source.py`
+  - 데이터 빌드: `.venv\Scripts\python -m tools.mock_data.build`
+  - 첨부 생성: `.venv\Scripts\python -m tools.mock_data.attachments` (PDF 8개·HWPX 6개, Windows 맑은 고딕 사용)
+- 서버용 공개 데이터: `mock_site/data/notices.json`, `mock_site/data/scenarios/updated.json`, `mock_site/data/files/`
+- 평가 전용 정답: `eval/truth/mock_notices_truth.json` (서버·크롤러·서비스·Agent에서 사용 금지)
+  - 지원 자격 조건과 평가용 가상 사용자(컴퓨터·AI 관련 학과 3학년 재학생)의 정답 판정(지원 가능/불가/정보 부족)
+  - 의도적 손상 첨부 목록(현재 1009번 `지원기준.pdf`, 모집 중 공지)
+- 모집 상태 기준일: `REFERENCE_DATE` (기본 2026-12-28). 마감 시각은 Asia/Seoul(+09:00) 기준으로 보존
+
+## 테스트
+
+```powershell
+.venv\Scripts\python -m pytest
+```

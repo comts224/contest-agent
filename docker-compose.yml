@@ -1,0 +1,13 @@
+# 프로젝트 이름 고정: 다른 compose 프로젝트(예: jcodequest)의 컨테이너·네트워크와 섞이지 않게 한다.
+name: contest-agent
+
+services:
+  mock_site:
+    build: ./mock_site
+    ports:
+      - "8100:8100"
+    environment:
+      MOCK_SCENARIO: ${MOCK_SCENARIO:-base}
+    volumes:
+      # 데이터만 읽기 전용으로 연결 (JSON·첨부 수정 시 재시작만 하면 반영)
+      - ./mock_site/data:/app/mock_site/data:ro

@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}{{ n.title }}{% endblock %}
+{% block content %}
+<article class="notice" data-notice-id="{{ n.id }}">
+  <h1 class="notice-title">{{ n.title }}</h1>
+  <dl class="notice-meta">
+    <dt>분류</dt><dd class="category">{{ n.category }}</dd>
+    <dt>작성 부서</dt><dd class="department">{{ n.department }}</dd>
+    <dt>게시일</dt><dd class="posted-at"><time datetime="{{ n.posted_at.isoformat() }}">{{ n.posted_at.isoformat() }}</time></dd>
+    <dt>조회수</dt><dd class="views">{{ n.views }}</dd>
+  </dl>
+
+  <div class="notice-body">
+    {{ n.body_html | safe }}
+  </div>
+
+  <section class="attachments">
+    <h2>첨부파일</h2>
+    {% if n.attachments %}
+    <ul>
+      {% for a in n.attachments %}
+      <li><a class="attachment" data-type="{{ a.type }}" href="/files/{{ n.id }}/{{ a.filename | urlencode }}">{{ a.filename }}</a></li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="empty">첨부파일 없음</p>
+    {% endif %}
+  </section>
+</article>
+<p class="back"><a href="/notices">← 목록으로</a></p>
+{% endblock %}

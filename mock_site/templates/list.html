@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}공지 목록{% endblock %}
+{% block content %}
+<h1 class="page-title">공지 목록</h1>
+
+<form class="search-form" method="get" action="/notices">
+  <select name="category" aria-label="분류">
+    <option value="">전체</option>
+    {% for c in categories %}
+    <option value="{{ c }}" {% if c == category %}selected{% endif %}>{{ c }}</option>
+    {% endfor %}
+  </select>
+  <input type="search" name="q" value="{{ q }}" placeholder="제목·본문 검색" maxlength="100">
+  <button type="submit">검색</button>
+</form>
+
+<p class="result-count" data-total="{{ total }}">총 {{ total }}건 · {{ page }}/{{ pages }} 페이지</p>
+
+{% if items %}
+<table class="notice-table">
+  <thead>
+    <tr><th>번호</th><th>분류</th><th>제목</th><th>작성 부서</th><th>게시일</th></tr>
+  </thead>
+  <tbody>
+    {% for n in items %}
+    <tr data-notice-id="{{ n.id }}">
+      <td class="num">{{ n.id }}</td>
+      <td class="category">{{ n.category }}</td>
+      <td class="title"><a href="/notices/{{ n.id }}">{{ n.title }}</a>{% if n.attachments %} <span class="clip" title="첨부파일">📎</span>{% endif %}</td>
+      <td class="department">{{ n.department }}</td>
+      <td class="date"><time datetime="{{ n.posted_at.isoformat() }}">{{ n.posted_at.isoformat() }}</time></td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">조건에 맞는 공지가 없습니다.</p>
+{% endif %}
+
+<nav class="pagination" aria-label="페이지">
+  {% if page > 1 %}<a rel="prev" href="{{ page_url(page - 1) }}">‹ 이전</a>{% endif %}
+  {% for p in range(1, pages + 1) %}
+    {% if p == page %}<span class="current" aria-current="page">{{ p }}</span>
+    {% else %}<a class="page" href="{{ page_url(p) }}">{{ p }}</a>{% endif %}
+  {% endfor %}
+  {% if page < pages %}<a rel="next" href="{{ page_url(page + 1) }}">다음 ›</a>{% endif %}
+</nav>
+{% endblock %}

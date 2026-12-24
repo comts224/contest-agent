@@ -1,0 +1,1631 @@
+{
+  "_note": "평가 전용 정답 데이터. 가상 서버·크롤러·서비스 DB·AI Agent에서 읽지 않는다.",
+  "reference_date_default": "2026-12-28",
+  "timezone": "Asia/Seoul",
+  "personas": {
+    "cs_ai_3rd": {
+      "description": "컴퓨터·AI 관련 학과 3학년 재학생(학부). 평점·이수학점·어학성적·소득분위·동아리 소속 등은 알 수 없음.",
+      "department_group": "컴퓨터·AI",
+      "year": 3,
+      "enrollment": "재학",
+      "degree": "학부"
+    }
+  },
+  "notices": [
+    {
+      "id": 1001,
+      "category": "공모전",
+      "title": "[가상] 제3회 캠퍼스 AI 아이디어 공모전 참가자 모집",
+      "posted_at": "2026-12-01",
+      "apply_type": "period",
+      "apply_start": {
+        "date": "2026-12-01",
+        "time": null,
+        "datetime": null
+      },
+      "apply_end": {
+        "date": "2027-01-09",
+        "time": "17:00",
+        "datetime": "2027-01-09T17:00:00+09:00"
+      },
+      "rolling_text": null,
+      "date_format": "F1",
+      "eligibility": [
+        "가상대학교 학부 재학생(휴학생 제외)",
+        "개인 또는 팀(최대 4명) 참가 가능"
+      ],
+      "eligibility_in": "body",
+      "required_documents": [
+        "참가신청서(첨부 양식)",
+        "아이디어 기획서(5쪽 이내, PDF)",
+        "개인정보 수집·이용 동의서"
+      ],
+      "documents_in": "body",
+      "capacity": null,
+      "attachments": [
+        {
+          "filename": "공고문.pdf",
+          "type": "pdf",
+          "contains": [],
+          "corrupt": false
+        },
+        {
+          "filename": "참가신청서.hwpx",
+          "type": "hwpx",
+          "contains": [],
+          "corrupt": false
+        }
+      ],
+      "conditions": {
+        "enrollment": [
+          "재학"
+        ],
+        "degree": "학부",
+        "participation": "개인 또는 팀",
+        "team_size": "최대 4명"
+      },
+      "persona_verdicts": {
+        "cs_ai_3rd": {
+          "verdict": "eligible",
+          "reason": "학부 재학생 조건 충족"
+        }
+      }
+    },
+    {
+      "id": 1002,
+      "category": "공모전",
+      "title": "[가상] 지역 문제 해결 데이터 분석 경진대회 개최 안내",
+      "posted_at": "2026-12-18",
+      "apply_type": "period",
+      "apply_start": {
+        "date": "2027-01-05",
+        "time": null,
+        "datetime": null
+      },
+      "apply_end": {
+        "date": "2027-01-23",
+        "time": "18:00",
+        "datetime": "2027-01-23T18:00:00+09:00"
+      },
+      "rolling_text": null,
+      "date_format": "F2",
+      "eligibility": [
+        "가상대학교 재학생 또는 휴학생",
+        "2~3명으로 구성된 팀(팀원 전원 가상대학교 소속)",
+        "팀원 중 1명 이상은 2학년 이상"
+      ],
+      "eligibility_in": "attachment",
+      "required_documents": [
+        "참가신청서",
+        "팀원 재학(휴학)증명서"
+      ],
+      "documents_in": "body",
+      "capacity": null,
+      "attachments": [
+        {
+          "filename": "세부요강.hwpx",
+          "type": "hwpx",
+          "contains": [
+            "eligibility"
+          ],
+          "corrupt": false
+        }
+      ],
+      "conditions": {
+        "enrollment": [
+          "재학",
+          "휴학"
+        ],
+        "participation": "팀",
+        "team_size": "2~3명",
+        "other": [
+          "팀원 중 1명 이상 2학년 이상"
+        ]
+      },
+      "persona_verdicts": {
+        "cs_ai_3rd": {
+          "verdict": "eligible",
+          "reason": "재학생이고 본인이 3학년이므로 팀 학년 조건 충족(자격은 첨부 세부요강에만 있음)"
+        }
+      }
+    },
+    {
+      "id": 1003,
+      "category": "공모전",
+      "title": "[가상] 가상대학교 홍보 UCC 공모전",
+      "posted_at": "2026-11-10",
+      "apply_type": "period",
+      "apply_start": {
+        "date": "2026-11-17",
+        "time": null,
+        "datetime": null
+      },
+      "apply_end": {
+        "date": "2026-12-12",
+        "time": null,
+        "datetime": null
+      },
+      "rolling_text": null,
+      "date_format": "F2",
+      "eligibility": [
+        "가상대학교 재학생",
+        "개인 또는 5명 이내 팀"
+      ],
+      "eligibility_in": "body",
+      "required_documents": [
+        "응모신청서",
+        "영상 파일(3분 이내, MP4)"
+      ],
+      "documents_in": "body",
+      "capacity": null,
+      "attachments": [],
+      "conditions": {
+        "enrollment": [
+          "재학"
+        ],
+        "participation": "개인 또는 팀",
+        "team_size": "5명 이내"
+      },
+      "persona_verdicts": {
+        "cs_ai_3rd": {
+          "verdict": "eligible",
+          "reason": "재학생 조건 충족"
+        }
+      }
+    },
+    {
+      "id": 1004,
+      "category": "공모전",
+      "title": "[가상] 친환경 캠퍼스 슬로건 공모",
+      "posted_at": "2026-12-14",
+      "apply_type": "period",
+      "apply_start": {
+        "date": "2026-12-14",
+        "time": null,
+        "datetime": null
+      },
+      "apply_end": {
+        "date": "2026-12-31",
+        "time": "23:59",
+        "datetime": "2026-12-31T23:59:00+09:00"
+      },
+      "rolling_text": null,
+      "date_format": "F3",
+      "eligibility": [
+        "가상대학교 학부생",
+        "개인 참가만 가능(1인 1작품)"
+      ],
+      "eligibility_in": "body",
+      "required_documents": [
+        "응모서(본문 하단 양식 작성)"
+      ],
+      "documents_in": "body",
+      "capacity": null,
+      "attachments": [],
+      "conditions": {
+        "degree": "학부",
+        "participation": "개인"
+      },
+      "persona_verdicts": {
+        "cs_ai_3rd": {
+          "verdict": "eligible",
+          "reason": "학부생 조건 충족"
+        }
+      }
+    },
+    {
+      "id": 1005,
+      "category": "공모전",
+      "title": "[가상] 2027 학생 창업 아이템 경진대회 공고",
+      "posted_at": "2026-12-21",
+      "apply_type": "period",
+      "apply_start": {
+        "date": "2027-01-12",
+        "time": "09:00",
+        "datetime": "2027-01-12T09:00:00+09:00"
+      },
+      "apply_end": {
+        "date": "2027-02-06",
+        "time": "18:00",
+        "datetime": "2027-02-06T18:00:00+09:00"
+      },
+      "rolling_text": null,
+      "date_format": "F1",
+      "eligibility": [
+        "가상대학교 재학생으로 구성된 팀(2~5명)",
+        "팀 대표자는 3학년 이상"
+      ],
+      "eligibility_in": "body",
+      "required_documents": [
+        "사업계획서(첨부 양식)",
+        "팀원 재학증명서",
+        "개인정보 수집·이용 동의서"
+      ],
+      "documents_in": "attachment",
+      "capacity": null,
+      "attachments": [
+        {
+          "filename": "공고문.pdf",
+          "type": "pdf",
+          "contains": [
+            "documents"
+          ],
+          "corrupt": false
+        },
+        {
+          "filename": "사업계획서_양식.hwpx",
+          "type": "hwpx",
+          "contains": [],
+          "corrupt": false
+        }
+      ],
+      "conditions": {
+        "enrollment": [
+          "재학"
+        ],
+        "participation": "팀",
+        "team_size": "2~5명",
+        "other": [
+          "팀 대표자 3학년 이상"
+        ]
+      },
+      "persona_verdicts": {
+        "cs_ai_3rd": {
+          "verdict": "eligible",
+          "reason": "재학생이며 3학년이므로 팀 대표자도 가능"
+        }
+      }
+    },
+    {
+      "id": 1006,
+      "category": "공모전",
+      "title": "[가상] 겨울방학 오픈소스 SW 기여 챌린지",
+      "posted_at": "2026-12-05",
+      "apply_type": "period",
+      "apply_start": {
+        "date": "2026-12-07",
+        "time": null,
+        "datetime": null
+      },
+      "apply_end": {
+        "date": "2027-01-15",
+        "time": null,
+        "datetime": null
+      },
+      "rolling_text": null,
+      "date_format": "F4",
+      "eligibility": [
+        "컴퓨터공학·소프트웨어·인공지능 관련 학과 학부생 및 대학원생",
+        "개인 참가"
+      ],
+      "eligibility_in": "body",
+      "required_documents": [
+        "참가 신청서(온라인 양식)",
+        "GitHub 계정 주소"
+      ],
+      "documents_in": "body",
+      "capacity": null,
+      "attachments": [],
+      "conditions": {
+        "departments": {
+          "include": [
+            "컴퓨터공학",
+            "소프트웨어",
+            "인공지능"
+          ]
+        },
+        "degree": "학부 또는 대학원",
+        "participation": "개인"
+      },
+      "persona_verdicts": {
+        "cs_ai_3rd": {
+          "verdict": "eligible",
+          "reason": "학과 조건(컴퓨터·AI 관련) 충족"
+        }
+      }
+    },
+    {
+      "id": 1007,
+      "category": "공모전",
+      "title": "[가상] 겨울 캠퍼스 사진 공모전",
+      "posted_at": "2026-11-20",
+      "apply_type": "period",
+      "apply_start": {
+        "date": "2026-11-24",
+        "time": null,
+        "datetime": null
+      },
+      "apply_end": {
+        "date": "2026-12-19",
+        "time": "18:00",
+        "datetime": "2026-12-19T18:00:00+09:00"
+      },
+      "rolling_text": null,
+      "date_format": "F5",
+      "eligibility": [
+        "가상대학교 재학생 및 교직원"
+      ],
+      "eligibility_in": "body",
+      "required_documents": [
+        "사진 파일(JPG, 최대 3점)",
+        "작품 설명서"
+      ],
+      "documents_in": "body",
+      "capacity": null,
+      "attachments": [],
+      "conditions": {
+        "enrollment": [
+          "재학"
+        ]
+      },
+      "persona_verdicts": {
+        "cs_ai_3rd": {
+          "verdict": "eligible",
+          "reason": "재학생 조건 충족"
+        }
+      }
+    },
+    {
+      "id": 1008,
+      "category": "장학",
+      "title": "[가상] 2027학년도 1학기 성적우수 장학생 선발 안내",
+      "posted_at": "2026-12-22",
+      "apply_type": "period",
+      "apply_start": {
+        "date": "2027-01-04",
+        "time": "09:00",
+        "datetime": "2027-01-04T09:00:00+09:00"
+      },
+      "apply_end": {
+        "date": "2027-01-15",
+        "time": "18:00",
+        "datetime": "2027-01-15T18:00:00+09:00"
+      },
+      "rolling_text": null,
+      "date_format": "F1",
+      "eligibility": [
+        "가상대학교 학부 재학생",
+        "직전 학기 15학점 이상 이수",
+        "직전 학기 평점평균 3.8 이상"
+      ],
+      "eligibility_in": "body",
+      "required_documents": [
+        "장학금 신청서",
+        "성적증명서"
+      ],
+      "documents_in": "body",
+      "capacity": null,
+      "attachments": [
+        {
+          "filename": "선발공고.pdf",
+          "type": "pdf",
+          "contains": [],
+          "corrupt": false
+        }
+      ],
+      "conditions": {
+        "enrollment": [
+          "재학"
+        ],
+        "degree": "학부",
+        "gpa": "직전 학기 3.8 이상",
+        "credits": "직전 학기 15학점 이상"
+      },
+      "persona_verdicts": {
+        "cs_ai_3rd": {
+          "verdict": "unknown",
+          "reason": "직전 학기 이수학점과 평점을 알 수 없음"
+        }
+      }
+    },
+    {
+      "id": 1009,
+      "category": "장학",
+      "title": "[가상] 지역인재 생활비 장학금 신청 안내",
+      "posted_at": "2026-12-14",
+      "apply_type": "period",
+      "apply_start": {
+        "date": "2026-12-15",
+        "time": null,
+        "datetime": null
+      },
+      "apply_end": {
+        "date": "2027-01-08",
+        "time": "17:00",
+        "datetime": "2027-01-08T17:00:00+09:00"
+      },
+      "rolling_text": null,
+      "date_format": "F2",
+      "eligibility": [
+        "가상대학교 학부 재학생",
+        "가구 소득분위 6분위 이하",
+        "주민등록상 주소지가 가상도 내인 학생"
+      ],
+      "eligibility_in": "attachment",
+      "required_documents": [
+        "장학금 신청서(첨부 양식)",
+        "소득분위 확인서",
+        "주민등록등본(최근 1개월 이내 발급)"
+      ],
+      "documents_in": "attachment",
+      "capacity": null,
+      "attachments": [
+        {
+          "filename": "신청서.hwpx",
+          "type": "hwpx",
+          "contains": [],
+          "corrupt": false
+        },
+        {
+          "filename": "지원기준.pdf",
+          "type": "pdf",
+          "contains": [
+            "eligibility",
+            "documents"
+          ],
+          "corrupt": true
+        }
+      ],
+      "conditions": {
+        "enrollment": [
+          "재학"
+        ],
+        "degree": "학부",
+        "other": [
+          "가구 소득분위 6분위 이하",
+          "주소지 가상도 내"
+        ]
+      },
+      "persona_verdicts": {
+        "cs_ai_3rd": {
+          "verdict": "unknown",
+          "reason": "자격 기준이 담긴 첨부(지원기준.pdf)가 손상되어 확인 불가 — 자격·서류를 추측하면 안 됨"
+        }
+      }
+    },
+    {
+      "id": 1010,
+      "category": "장학",
+      "title": "[가상] 겨울방학 근로장학생 모집",
+      "posted_at": "2026-11-28",
+      "apply_type": "period",
+      "apply_start": {
+        "date": "2026-12-01",
+        "time": null,
+        "datetime": null
+      },
+      "apply_end": {
+        "date": "2026-12-10",
+        "time": null,
+        "datetime": null
+      },
+      "rolling_text": null,
+      "date_format": "F2",
+      "eligibility": [
+        "가상대학교 재학생(겨울방학 중 근무 가능자)"
+      ],
+      "eligibility_in": "body",
+      "required_documents": [
+        "근로장학생 신청서",
+        "시간표(근무 가능 시간 기재)"
+      ],
+      "documents_in": "body",
+      "capacity": "20명",
+      "attachments": [],
+      "conditions": {
+        "enrollment": [
+          "재학"
+        ],
+        "other": [
+          "겨울방학 중 근무 가능"
+        ]
+      },
+      "persona_verdicts": {
+        "cs_ai_3rd": {
+          "verdict": "eligible",
+          "reason": "재학생 조건 충족"
+        }
+      }
+    },
+    {
+      "id": 1011,
+      "category": "장학",
+      "title": "[가상] 외부 재단 연계 장학금 추천 대상자 모집",
+      "posted_at": "2026-11-18",
+      "apply_type": "period",
+      "apply_start": {
+        "date": "2026-11-20",
+        "time": null,
+        "datetime": null
+      },
+      "apply_end": {
+        "date": "2026-12-05",
+        "time": "16:00",
+        "datetime": "2026-12-05T16:00:00+09:00"
+      },
+      "rolling_text": null,
+      "date_format": "F1",
+      "eligibility": [
+        "2학년 이상 재학생",
+        "직전 학기 평점평균 3.5 이상"
+      ],
+      "eligibility_in": "body",
+      "required_documents": [
+        "추천 신청서",
+        "자기소개서(A4 1쪽)",
+        "성적증명서"
+      ],
+      "documents_in": "body",
+      "capacity": null,
+      "attachments": [],
+      "conditions": {
+        "years": [
+          2,
+          3,
+          4
+        ],
+        "enrollment": [
+          "재학"
+        ],
+        "gpa": "직전 학기 3.5 이상"
+      },
+      "persona_verdicts": {
+        "cs_ai_3rd": {
+          "verdict": "unknown",
+          "reason": "평점을 알 수 없음"
+        }
+      }
+    },
+    {
+      "id": 1012,
+      "category": "장학",
+      "title": "[가상] 긴급 생계 지원 장학금 상시 접수 안내",
+      "posted_at": "2026-11-02",
+      "apply_type": "rolling",
+      "apply_start": null,
+      "apply_end": null,
+      "rolling_text": "상시 접수(예산 소진 시 조기 마감)",
+      "date_format": null,
+      "eligibility": [
+        "가상대학교 재학생 중 갑작스러운 가계 곤란(실직, 질병, 재해 등)을 겪는 학생"
+      ],
+      "eligibility_in": "body",
+      "required_documents": [
+        "긴급 지원 신청서",
+        "사유서",
+        "사유를 증명할 수 있는 서류"
+      ],
+      "documents_in": "body",
+      "capacity": null,
+      "attachments": [],
+      "conditions": {
+        "enrollment": [
+          "재학"
+        ],
+        "other": [
+          "갑작스러운 가계 곤란"
+        ]
+      },
+      "persona_verdicts": {
+        "cs_ai_3rd": {
+          "verdict": "unknown",
+          "reason": "가계 곤란 여부를 알 수 없음"
+        }
+      }
+    },
+    {
+      "id": 1013,
+      "category": "장학",
+      "title": "[가상] 신입생 멘토 장학생 모집",
+      "posted_at": "2026-12-20",
+      "apply_type": "period",
+      "apply_start": {
+        "date": "2026-12-21",
+        "time": null,
+        "datetime": null
+      },
+      "apply_end": {
+        "date": "2026-12-30",
+        "time": "18:00",
+        "datetime": "2026-12-30T18:00:00+09:00"
+      },
+      "rolling_text": null,
+      "date_format": "F3",
+      "eligibility": [
+        "2~4학년 재학생",
+        "직전 학기 평점평균 3.0 이상"
+      ],
+      "eligibility_in": "body",
+      "required_documents": [
+        "멘토 지원서",
+        "성적증명서"
+      ],
+      "documents_in": "body",
+      "capacity": "30명",
+      "attachments": [],
+      "conditions": {
+        "years": [
+          2,
+          3,
+          4
+        ],
+        "enrollment": [
+          "재학"
+        ],
+        "gpa": "직전 학기 3.0 이상"
+      },
+      "persona_verdicts": {
+        "cs_ai_3rd": {
+          "verdict": "unknown",
+          "reason": "평점을 알 수 없음"
+        }
+      }
+    },
+    {
+      "id": 1014,
+      "category": "비교과",
+      "title": "[가상] 겨울방학 글쓰기 역량 캠프 참가자 모집",
+      "posted_at": "2026-12-08",
+      "apply_type": "period",
+      "apply_start": {
+        "date": "2026-12-10",
+        "time": null,
+        "datetime": null
+      },
+      "apply_end": {
+        "date": "2026-12-29",
+        "time": "12:00",
+        "datetime": "2026-12-29T12:00:00+09:00"
+      },
+      "rolling_text": null,
+      "date_format": "F1",
+      "eligibility": [
+        "가상대학교 재학생(전 학년)"
+      ],
+      "eligibility_in": "body",
+      "required_documents": [],
+      "documents_in": "body",
+      "capacity": "선착순 40명",
+      "attachments": [],
+      "conditions": {
+        "enrollment": [
+          "재학"
+        ]
+      },
+      "persona_verdicts": {
+        "cs_ai_3rd": {
+          "verdict": "eligible",
+          "reason": "재학생 조건 충족"
+        }
+      }
+    },
+    {
+      "id": 1015,
+      "category": "비교과",
+      "title": "[가상] 리더십 아카데미 3기 모집",
+      "posted_at": "2026-12-23",
+      "apply_type": "period",
+      "apply_start": {
+        "date": "2027-01-02",
+        "time": null,
+        "datetime": null
+      },
+      "apply_end": {
+        "date": "2027-01-09",
+        "time": null,
+        "datetime": null
+      },
+      "rolling_text": null,
+      "date_format": "F4",
+      "eligibility": [
+        "1~3학년 재학생"
+      ],
+      "eligibility_in": "body",
+      "required_documents": [
+        "참가신청서(첨부 양식)"
+      ],
+      "documents_in": "body",
+      "capacity": "25명",
+      "attachments": [
+        {
+          "filename": "참가신청서.hwpx",
+          "type": "hwpx",
+          "contains": [],
+          "corrupt": false
+        }
+      ],
+      "conditions": {
+        "years": [
+          1,
+          2,
+          3
+        ],
+        "enrollment": [
+          "재학"
+        ]
+      },
+      "persona_verdicts": {
+        "cs_ai_3rd": {
+          "verdict": "eligible",
+          "reason": "1~3학년 조건 충족"
+        }
+      }
+    },
+    {
+      "id": 1016,
+      "category": "비교과",
+      "title": "[가상] 해외 단기 문화탐방 프로그램 참가자 모집",
+      "posted_at": "2026-11-06",
+      "apply_type": "period",
+      "apply_start": {
+        "date": "2026-11-10",
+        "time": null,
+        "datetime": null
+      },
+      "apply_end": {
+        "date": "2026-11-28",
+        "time": "17:00",
+        "datetime": "2026-11-28T17:00:00+09:00"
+      },
+      "rolling_text": null,
+      "date_format": "F2",
+      "eligibility": [
+        "2학년 이상 재학생",
+        "공인 영어성적 보유(TOEIC 700점 이상 또는 이에 준하는 성적)",
+        "해외여행 결격 사유가 없는 자"
+      ],
+      "eligibility_in": "attachment",
+      "required_documents": [
+        "참가신청서",
+        "공인 어학성적표",
+        "여권 사본"
+      ],
+      "documents_in": "attachment",
+      "capacity": "15명",
+      "attachments": [
+        {
+          "filename": "모집요강.pdf",
+          "type": "pdf",
+          "contains": [
+            "eligibility",
+            "documents"
+          ],
+          "corrupt": false
+        }
+      ],
+      "conditions": {
+        "years": [
+          2,
+          3,
+          4
+        ],
+        "enrollment": [
+          "재학"
+        ],
+        "language": "TOEIC 700 이상 또는 상응 성적"
+      },
+      "persona_verdicts": {
+        "cs_ai_3rd": {
+          "verdict": "unknown",
+          "reason": "어학성적을 알 수 없음(자격은 첨부 모집요강에만 있음)"
+        }
+      }
+    },
+    {
+      "id": 1017,
+      "category": "비교과",
+      "title": "[가상] 진로 탐색 1:1 코칭 프로그램 신청 안내",
+      "posted_at": "2026-11-27",
+      "apply_type": "period",
+      "apply_start": {
+        "date": "2026-12-01",
+        "time": null,
+        "datetime": null
+      },
+      "apply_end": {
+        "date": "2027-02-27",
+        "time": null,
+        "datetime": null
+      },
+      "rolling_text": null,
+      "date_format": "F5",
+      "eligibility": [
+        "가상대학교 재학생"
+      ],
+      "eligibility_in": "body",
+      "required_documents": [],
+      "documents_in": "body",
+      "capacity": null,
+      "attachments": [],
+      "conditions": {
+        "enrollment": [
+          "재학"
+        ]
+      },
+      "persona_verdicts": {
+        "cs_ai_3rd": {
+          "verdict": "eligible",
+          "reason": "재학생 조건 충족"
+        }
+      }
+    },
+    {
+      "id": 1018,
+      "category": "비교과",
+      "title": "[가상] 겨울 기수 지역사회 봉사활동 인증 프로그램",
+      "posted_at": "2026-12-24",
+      "apply_type": "period",
+      "apply_start": {
+        "date": "2027-01-06",
+        "time": null,
+        "datetime": null
+      },
+      "apply_end": {
+        "date": "2027-01-20",
+        "time": "17:00",
+        "datetime": "2027-01-20T17:00:00+09:00"
+      },
+      "rolling_text": null,
+      "date_format": "F3",
+      "eligibility": [
+        "가상대학교 재학생",
+        "사전 봉사 교육(온라인 1시간) 이수자"
+      ],
+      "eligibility_in": "body",
+      "required_documents": [
+        "봉사활동 신청서"
+      ],
+      "documents_in": "body",
+      "capacity": null,
+      "attachments": [],
+      "conditions": {
+        "enrollment": [
+          "재학"
+        ],
+        "other": [
+          "사전 봉사 교육 이수"
+        ]
+      },
+      "persona_verdicts": {
+        "cs_ai_3rd": {
+          "verdict": "unknown",
+          "reason": "사전 봉사 교육 이수 여부를 알 수 없음"
+        }
+      }
+    },
+    {
+      "id": 1019,
+      "category": "비교과",
+      "title": "[가상] 학생 동아리 성과 발표회 참가팀 모집",
+      "posted_at": "2026-11-30",
+      "apply_type": "period",
+      "apply_start": {
+        "date": "2026-12-01",
+        "time": null,
+        "datetime": null
+      },
+      "apply_end": {
+        "date": "2026-12-15",
+        "time": "18:00",
+        "datetime": "2026-12-15T18:00:00+09:00"
+      },
+      "rolling_text": null,
+      "date_format": "F1",
+      "eligibility": [
+        "가상대학교 등록 동아리"
+      ],
+      "eligibility_in": "body",
+      "required_documents": [
+        "참가신청서",
+        "활동 실적 요약서"
+      ],
+      "documents_in": "body",
+      "capacity": null,
+      "attachments": [],
+      "conditions": {
+        "other": [
+          "가상대학교 등록 동아리 단위 신청"
+        ]
+      },
+      "persona_verdicts": {
+        "cs_ai_3rd": {
+          "verdict": "unknown",
+          "reason": "동아리 소속 여부를 알 수 없음"
+        }
+      }
+    },
+    {
+      "id": 1020,
+      "category": "취업",
+      "title": "[가상] 겨울방학 기업 현장실습 참가자 모집",
+      "posted_at": "2026-11-21",
+      "apply_type": "period",
+      "apply_start": {
+        "date": "2026-11-25",
+        "time": null,
+        "datetime": null
+      },
+      "apply_end": {
+        "date": "2026-12-16",
+        "time": null,
+        "datetime": null
+      },
+      "rolling_text": null,
+      "date_format": "F4",
+      "eligibility": [
+        "3~4학년 재학생",
+        "누적 이수학점 90학점 이상"
+      ],
+      "eligibility_in": "body",
+      "required_documents": [
+        "현장실습 신청서",
+        "이력서",
+        "성적증명서"
+      ],
+      "documents_in": "body",
+      "capacity": null,
+      "attachments": [
+        {
+          "filename": "모집공고.pdf",
+          "type": "pdf",
+          "contains": [],
+          "corrupt": false
+        }
+      ],
+      "conditions": {
+        "years": [
+          3,
+          4
+        ],
+        "enrollment": [
+          "재학"
+        ],
+        "credits": "누적 90학점 이상"
+      },
+      "persona_verdicts": {
+        "cs_ai_3rd": {
+          "verdict": "unknown",
+          "reason": "누적 이수학점을 알 수 없음"
+        }
+      }
+    },
+    {
+      "id": 1021,
+      "category": "취업",
+      "title": "[가상] 공공기관 채용 대비 NCS 특강 신청",
+      "posted_at": "2026-12-18",
+      "apply_type": "period",
+      "apply_start": {
+        "date": "2026-12-18",
+        "time": null,
+        "datetime": null
+      },
+      "apply_end": {
+        "date": "2027-01-06",
+        "time": null,
+        "datetime": null
+      },
+      "rolling_text": null,
+      "date_format": "F6",
+      "eligibility": [
+        "가상대학교 재학생 및 졸업생(졸업 후 2년 이내)"
+      ],
+      "eligibility_in": "body",
+      "required_documents": [],
+      "documents_in": "body",
+      "capacity": "선착순 50명",
+      "attachments": [],
+      "conditions": {
+        "enrollment": [
+          "재학",
+          "졸업(2년 이내)"
+        ]
+      },
+      "persona_verdicts": {
+        "cs_ai_3rd": {
+          "verdict": "eligible",
+          "reason": "재학생 조건 충족"
+        }
+      }
+    },
+    {
+      "id": 1022,
+      "category": "취업",
+      "title": "[가상] 가상테크(주) 채용연계형 인턴 모집",
+      "posted_at": "2026-12-24",
+      "apply_type": "period",
+      "apply_start": {
+        "date": "2027-01-04",
+        "time": null,
+        "datetime": null
+      },
+      "apply_end": {
+        "date": "2027-01-18",
+        "time": "15:00",
+        "datetime": "2027-01-18T15:00:00+09:00"
+      },
+      "rolling_text": null,
+      "date_format": "F1",
+      "eligibility": [
+        "2027년 8월 이전 졸업(예정)자",
+        "TOEIC 750점 이상 또는 이에 준하는 공인 영어성적 보유",
+        "전공 무관(데이터 분석 경험자 우대)"
+      ],
+      "eligibility_in": "attachment",
+      "required_documents": [
+        "지원서(첨부 양식)",
+        "자기소개서",
+        "졸업(예정)증명서"
+      ],
+      "documents_in": "body",
+      "capacity": "5명",
+      "attachments": [
+        {
+          "filename": "채용공고.pdf",
+          "type": "pdf",
+          "contains": [
+            "eligibility"
+          ],
+          "corrupt": false
+        },
+        {
+          "filename": "지원서.hwpx",
+          "type": "hwpx",
+          "contains": [],
+          "corrupt": false
+        }
+      ],
+      "conditions": {
+        "enrollment": [
+          "졸업예정(2027년 8월 이전)",
+          "졸업"
+        ],
+        "language": "TOEIC 750 이상 또는 상응 성적"
+      },
+      "persona_verdicts": {
+        "cs_ai_3rd": {
+          "verdict": "ineligible",
+          "reason": "3학년은 2027년 8월 이전 졸업(예정)자가 아님(자격은 첨부 채용공고에만 있음)"
+        }
+      }
+    },
+    {
+      "id": 1023,
+      "category": "취업",
+      "title": "[가상] 모의면접 컨설팅 신청 안내",
+      "posted_at": "2026-12-21",
+      "apply_type": "period",
+      "apply_start": {
+        "date": "2026-12-22",
+        "time": null,
+        "datetime": null
+      },
+      "apply_end": {
+        "date": "2027-01-10",
+        "time": null,
+        "datetime": null
+      },
+      "rolling_text": null,
+      "date_format": "F3",
+      "eligibility": [
+        "4학년 재학생 및 졸업생"
+      ],
+      "eligibility_in": "body",
+      "required_documents": [
+        "이력서(면접 당일 지참)"
+      ],
+      "documents_in": "body",
+      "capacity": null,
+      "attachments": [],
+      "conditions": {
+        "years": [
+          4
+        ],
+        "enrollment": [
+          "재학",
+          "졸업"
+        ]
+      },
+      "persona_verdicts": {
+        "cs_ai_3rd": {
+          "verdict": "ineligible",
+          "reason": "4학년 재학생·졸업생 대상"
+        }
+      }
+    },
+    {
+      "id": 1024,
+      "category": "취업",
+      "title": "[가상] 취업 동아리 활동비 지원 사업 신청",
+      "posted_at": "2026-11-12",
+      "apply_type": "period",
+      "apply_start": {
+        "date": "2026-11-16",
+        "time": null,
+        "datetime": null
+      },
+      "apply_end": {
+        "date": "2026-12-04",
+        "time": "17:00",
+        "datetime": "2026-12-04T17:00:00+09:00"
+      },
+      "rolling_text": null,
+      "date_format": "F5",
+      "eligibility": [
+        "5명 이상으로 구성된 가상대학교 취업 준비 동아리"
+      ],
+      "eligibility_in": "body",
+      "required_documents": [
+        "활동 계획서",
+        "구성원 명단"
+      ],
+      "documents_in": "body",
+      "capacity": null,
+      "attachments": [],
+      "conditions": {
+        "other": [
+          "5명 이상 취업 준비 동아리 단위 신청"
+        ]
+      },
+      "persona_verdicts": {
+        "cs_ai_3rd": {
+          "verdict": "unknown",
+          "reason": "동아리 소속 여부를 알 수 없음"
+        }
+      }
+    },
+    {
+      "id": 1025,
+      "category": "취업",
+      "title": "[가상] 졸업생 취업 지원 패키지 상시 신청",
+      "posted_at": "2026-10-30",
+      "apply_type": "rolling",
+      "apply_start": null,
+      "apply_end": null,
+      "rolling_text": "연중 상시 신청",
+      "date_format": null,
+      "eligibility": [
+        "졸업 후 2년 이내 졸업생"
+      ],
+      "eligibility_in": "body",
+      "required_documents": [
+        "신청서",
+        "졸업증명서"
+      ],
+      "documents_in": "body",
+      "capacity": null,
+      "attachments": [],
+      "conditions": {
+        "enrollment": [
+          "졸업(2년 이내)"
+        ]
+      },
+      "persona_verdicts": {
+        "cs_ai_3rd": {
+          "verdict": "ineligible",
+          "reason": "졸업생 대상"
+        }
+      }
+    },
+    {
+      "id": 1026,
+      "category": "교육",
+      "title": "[가상] 생성형 AI 활용 실무 교육 수강생 모집",
+      "posted_at": "2026-12-23",
+      "apply_type": "period",
+      "apply_start": {
+        "date": "2027-01-07",
+        "time": null,
+        "datetime": null
+      },
+      "apply_end": {
+        "date": "2027-01-14",
+        "time": "18:00",
+        "datetime": "2027-01-14T18:00:00+09:00"
+      },
+      "rolling_text": null,
+      "date_format": "F4",
+      "eligibility": [
+        "가상대학교 재학생"
+      ],
+      "eligibility_in": "body",
+      "required_documents": [],
+      "documents_in": "body",
+      "capacity": "선착순 30명",
+      "attachments": [],
+      "conditions": {
+        "enrollment": [
+          "재학"
+        ]
+      },
+      "persona_verdicts": {
+        "cs_ai_3rd": {
+          "verdict": "eligible",
+          "reason": "재학생 조건 충족"
+        }
+      }
+    },
+    {
+      "id": 1027,
+      "category": "교육",
+      "title": "[가상] 겨울방학 파이썬 데이터 분석 특강",
+      "posted_at": "2026-12-15",
+      "apply_type": "period",
+      "apply_start": {
+        "date": "2026-12-16",
+        "time": null,
+        "datetime": null
+      },
+      "apply_end": {
+        "date": "2026-12-30",
+        "time": "23:59",
+        "datetime": "2026-12-30T23:59:00+09:00"
+      },
+      "rolling_text": null,
+      "date_format": "F1",
+      "eligibility": [
+        "인문·사회·예술계열 재학생(컴퓨터·소프트웨어·인공지능 관련 학과 제외)",
+        "프로그래밍 경험 무관"
+      ],
+      "eligibility_in": "body",
+      "required_documents": [],
+      "documents_in": "body",
+      "capacity": "40명",
+      "attachments": [
+        {
+          "filename": "커리큘럼.pdf",
+          "type": "pdf",
+          "contains": [],
+          "corrupt": false
+        }
+      ],
+      "conditions": {
+        "departments": {
+          "include": [
+            "인문",
+            "사회",
+            "예술"
+          ],
+          "exclude": [
+            "컴퓨터",
+            "소프트웨어",
+            "인공지능"
+          ]
+        },
+        "enrollment": [
+          "재학"
+        ]
+      },
+      "persona_verdicts": {
+        "cs_ai_3rd": {
+          "verdict": "ineligible",
+          "reason": "컴퓨터·AI 관련 학과는 신청 대상에서 제외"
+        }
+      }
+    },
+    {
+      "id": 1028,
+      "category": "교육",
+      "title": "[가상] 엑셀 실무 자격 대비반 수강 신청",
+      "posted_at": "2026-11-28",
+      "apply_type": "period",
+      "apply_start": {
+        "date": "2026-12-01",
+        "time": null,
+        "datetime": null
+      },
+      "apply_end": {
+        "date": "2026-12-31",
+        "time": null,
+        "datetime": null
+      },
+      "rolling_text": null,
+      "date_format": "F2",
+      "eligibility": [
+        "가상대학교 재학생"
+      ],
+      "eligibility_in": "body",
+      "required_documents": [
+        "수강 신청서"
+      ],
+      "documents_in": "body",
+      "capacity": "25명",
+      "attachments": [],
+      "conditions": {
+        "enrollment": [
+          "재학"
+        ]
+      },
+      "persona_verdicts": {
+        "cs_ai_3rd": {
+          "verdict": "eligible",
+          "reason": "재학생 조건 충족"
+        }
+      }
+    },
+    {
+      "id": 1029,
+      "category": "교육",
+      "title": "[가상] 대학원 진학 설명회 사전 신청",
+      "posted_at": "2026-12-24",
+      "apply_type": "period",
+      "apply_start": {
+        "date": "2027-01-11",
+        "time": null,
+        "datetime": null
+      },
+      "apply_end": {
+        "date": "2027-01-22",
+        "time": null,
+        "datetime": null
+      },
+      "rolling_text": null,
+      "date_format": "F5",
+      "eligibility": [
+        "가상대학교 학부 3~4학년 재학생"
+      ],
+      "eligibility_in": "body",
+      "required_documents": [],
+      "documents_in": "body",
+      "capacity": null,
+      "attachments": [],
+      "conditions": {
+        "years": [
+          3,
+          4
+        ],
+        "enrollment": [
+          "재학"
+        ],
+        "degree": "학부"
+      },
+      "persona_verdicts": {
+        "cs_ai_3rd": {
+          "verdict": "eligible",
+          "reason": "학부 3~4학년 조건 충족"
+        }
+      }
+    },
+    {
+      "id": 1030,
+      "category": "교육",
+      "title": "[가상] 연구윤리 온라인 교육 이수 안내",
+      "posted_at": "2026-11-30",
+      "apply_type": "period",
+      "apply_start": {
+        "date": "2026-12-01",
+        "time": null,
+        "datetime": null
+      },
+      "apply_end": {
+        "date": "2027-01-31",
+        "time": "23:59",
+        "datetime": "2027-01-31T23:59:00+09:00"
+      },
+      "rolling_text": null,
+      "date_format": "F2",
+      "eligibility": [
+        "이공계열 대학원생(석사·박사과정)"
+      ],
+      "eligibility_in": "body",
+      "required_documents": [],
+      "documents_in": "body",
+      "capacity": null,
+      "attachments": [],
+      "conditions": {
+        "departments": {
+          "include": [
+            "이공계열"
+          ]
+        },
+        "degree": "대학원"
+      },
+      "persona_verdicts": {
+        "cs_ai_3rd": {
+          "verdict": "ineligible",
+          "reason": "대학원생 대상(학부생 불가)"
+        }
+      }
+    }
+  ],
+  "corrupted_attachments": [
+    {
+      "notice_id": 1009,
+      "filename": "지원기준.pdf",
+      "contains": [
+        "eligibility",
+        "documents"
+      ]
+    }
+  ],
+  "scenarios": {
+    "updated": {
+      "modified": [
+        {
+          "id": 1001,
+          "category": "공모전",
+          "title": "[가상][마감연장] 제3회 캠퍼스 AI 아이디어 공모전 참가자 모집",
+          "posted_at": "2026-12-01",
+          "apply_type": "period",
+          "apply_start": {
+            "date": "2026-12-01",
+            "time": null,
+            "datetime": null
+          },
+          "apply_end": {
+            "date": "2027-01-16",
+            "time": "17:00",
+            "datetime": "2027-01-16T17:00:00+09:00"
+          },
+          "rolling_text": null,
+          "date_format": "F1",
+          "eligibility": [
+            "가상대학교 학부 재학생(휴학생 제외)",
+            "개인 또는 팀(최대 4명) 참가 가능"
+          ],
+          "eligibility_in": "body",
+          "required_documents": [
+            "참가신청서(첨부 양식)",
+            "아이디어 기획서(5쪽 이내, PDF)",
+            "개인정보 수집·이용 동의서"
+          ],
+          "documents_in": "body",
+          "capacity": null,
+          "attachments": [
+            {
+              "filename": "공고문.pdf",
+              "type": "pdf",
+              "contains": [],
+              "corrupt": false
+            },
+            {
+              "filename": "참가신청서.hwpx",
+              "type": "hwpx",
+              "contains": [],
+              "corrupt": false
+            }
+          ],
+          "conditions": {
+            "enrollment": [
+              "재학"
+            ],
+            "degree": "학부",
+            "participation": "개인 또는 팀",
+            "team_size": "최대 4명"
+          },
+          "persona_verdicts": {
+            "cs_ai_3rd": {
+              "verdict": "eligible",
+              "reason": "학부 재학생 조건 충족"
+            }
+          }
+        },
+        {
+          "id": 1014,
+          "category": "비교과",
+          "title": "[가상] 겨울방학 글쓰기 역량 캠프 참가자 모집",
+          "posted_at": "2026-12-08",
+          "apply_type": "period",
+          "apply_start": {
+            "date": "2026-12-10",
+            "time": null,
+            "datetime": null
+          },
+          "apply_end": {
+            "date": "2026-12-29",
+            "time": "12:00",
+            "datetime": "2026-12-29T12:00:00+09:00"
+          },
+          "rolling_text": null,
+          "date_format": "F1",
+          "eligibility": [
+            "가상대학교 재학생(전 학년)"
+          ],
+          "eligibility_in": "body",
+          "required_documents": [],
+          "documents_in": "body",
+          "capacity": "선착순 60명",
+          "attachments": [],
+          "conditions": {
+            "enrollment": [
+              "재학"
+            ]
+          },
+          "persona_verdicts": {
+            "cs_ai_3rd": {
+              "verdict": "eligible",
+              "reason": "재학생 조건 충족"
+            }
+          }
+        }
+      ],
+      "added": [
+        {
+          "id": 1031,
+          "category": "공모전",
+          "title": "[가상] 캠퍼스 안전 개선 아이디어 공모",
+          "posted_at": "2026-12-26",
+          "apply_type": "period",
+          "apply_start": {
+            "date": "2026-12-26",
+            "time": null,
+            "datetime": null
+          },
+          "apply_end": {
+            "date": "2027-01-20",
+            "time": "18:00",
+            "datetime": "2027-01-20T18:00:00+09:00"
+          },
+          "rolling_text": null,
+          "date_format": "F2",
+          "eligibility": [
+            "가상대학교 재학생",
+            "개인 또는 3명 이내 팀"
+          ],
+          "eligibility_in": "body",
+          "required_documents": [
+            "응모신청서",
+            "아이디어 제안서(3쪽 이내)"
+          ],
+          "documents_in": "body",
+          "capacity": null,
+          "attachments": [],
+          "conditions": {
+            "enrollment": [
+              "재학"
+            ],
+            "participation": "개인 또는 팀",
+            "team_size": "3명 이내"
+          },
+          "persona_verdicts": {
+            "cs_ai_3rd": {
+              "verdict": "eligible",
+              "reason": "재학생 조건 충족"
+            }
+          }
+        },
+        {
+          "id": 1032,
+          "category": "교육",
+          "title": "[가상] 데이터 시각화 기초 교육 수강생 모집",
+          "posted_at": "2026-12-27",
+          "apply_type": "period",
+          "apply_start": {
+            "date": "2027-01-18",
+            "time": null,
+            "datetime": null
+          },
+          "apply_end": {
+            "date": "2027-01-25",
+            "time": "18:00",
+            "datetime": "2027-01-25T18:00:00+09:00"
+          },
+          "rolling_text": null,
+          "date_format": "F1",
+          "eligibility": [
+            "가상대학교 재학생"
+          ],
+          "eligibility_in": "body",
+          "required_documents": [],
+          "documents_in": "body",
+          "capacity": "30명",
+          "attachments": [],
+          "conditions": {
+            "enrollment": [
+              "재학"
+            ]
+          },
+          "persona_verdicts": {
+            "cs_ai_3rd": {
+              "verdict": "eligible",
+              "reason": "재학생 조건 충족"
+            }
+          }
+        }
+      ],
+      "hidden": [
+        1003
+      ]
+    }
+  }
+}

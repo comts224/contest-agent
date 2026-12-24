@@ -1,0 +1,17 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# 환경 변수 / 비밀 값
+.env
+
+# 수집기가 내려받은 파일 (원본 데이터 아님)
+storage/
+
+# OS / 에디터
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

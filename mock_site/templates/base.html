@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>{% block title %}가상 공지 샌드박스{% endblock %} · [가상]</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div class="mock-banner" role="note" data-mock="true">
+    ⚠ 개발·테스트용 <strong>가상 공지 사이트</strong>입니다.
+    게시된 모든 공지는 창작된 가상 데이터이며 실제 대학·기관과 관계가 없습니다.
+  </div>
+  <header class="site-header">
+    <a href="/notices" class="site-name">가상 공지 샌드박스</a>
+    <span class="site-sub">Mock Notice Sandbox</span>
+  </header>
+  <main class="container">
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="site-footer">
+    본 사이트는 AI Agent 개발 과정의 수집 기능 검증을 위한 가상 사이트입니다. 실제 공지가 아닙니다.
+  </footer>
+</body>
+</html>

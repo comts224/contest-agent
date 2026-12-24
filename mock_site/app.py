@@ -1,11 +1,12 @@
 """가상 공지 샌드박스 서버 (개발·테스트 전용).
 
 실행: .venv\\Scripts\\python -m uvicorn mock_site.app:app --port 8100 --reload
-환경 변수: MOCK_SCENARIO=base|updated, MOCK_DATA_DIR=(선택)
+환경 변수: MOCK_SCENARIO=base|updated, MOCK_CRAWL_DELAY=초(기본 1), MOCK_DATA_DIR=(선택)
 """
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -19,11 +20,18 @@ from mock_site.data_store import CATEGORIES, NoticeStore
 
 BASE_DIR = Path(__file__).resolve().parent
 MEDIA_TYPES = {"pdf": "application/pdf", "hwpx": "application/hwp+zip", "hwp": "application/x-hwp"}
-ROBOTS_TXT = "User-agent: *\nAllow: /\nDisallow: /admin\nCrawl-delay: 1\n"
+def robots_txt(crawl_delay: str | None = None) -> str:
+    """MOCK_CRAWL_DELAY(초, 기본 1)를 robots.txt의 Crawl-delay로 알린다. 테스트용 서버만 0으로 띄운다."""
+    raw = crawl_delay if crawl_delay is not None else os.environ.get("MOCK_CRAWL_DELAY", "1")
+    delay = float(raw)
+    if delay < 0:
+        raise ValueError("MOCK_CRAWL_DELAY는 0 이상이어야 합니다.")
+    return f"User-agent: *\nAllow: /\nDisallow: /admin\nCrawl-delay: {delay:g}\n"
 
 
 def create_app(store: NoticeStore | None = None) -> FastAPI:
     store = store or NoticeStore.from_env()
+    robots_body = robots_txt()
     app = FastAPI(title="가상 공지 샌드박스", docs_url=None, redoc_url=None, openapi_url=None)
     templates = Jinja2Templates(directory=BASE_DIR / "templates")
     app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
@@ -73,7 +81,7 @@ def create_app(store: NoticeStore | None = None) -> FastAPI:
 
     @app.get("/robots.txt", response_class=PlainTextResponse, include_in_schema=False)
     def robots():
-        return ROBOTS_TXT
+        return robots_body
 
     @app.get("/health")
     def health():

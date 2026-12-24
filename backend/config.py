@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -54,3 +55,33 @@ def enabled_sources() -> list[str]:
     if not items:
         raise RuntimeError("ENABLED_SOURCES가 비어 있습니다.")
     return items
+
+
+@dataclass(frozen=True)
+class CollectorSettings:
+    """수집기 설정.
+
+    - MOCK_SITE_FETCH_BASE: 수집기가 실제로 요청하는 내부 주소(로컬 http://127.0.0.1:8100,
+      Docker 네트워크 안에서는 http://mock_site:8100). 이 주소의 host·port 밖은 요청하지 않는다.
+    - MOCK_SITE_PUBLIC_BASE: DB에 저장하고 사용자에게 보여줄 원본 링크의 주소(http://localhost:8100).
+      실행 환경이 달라도 URL이 같아야 중복 판단·분석 입력 해시가 흔들리지 않는다.
+    - COLLECTOR_MIN_INTERVAL: 요청 사이 최소 간격(초). robots.txt Crawl-delay가 더 크면 그 값을 따른다.
+    - STORAGE_DIR: 첨부 저장소 루트(기본 프로젝트의 storage/, Git 제외).
+    """
+
+    mock_site_fetch_base: str
+    mock_site_public_base: str
+    min_interval: float
+    storage_dir: Path
+
+
+def collector_settings() -> CollectorSettings:
+    storage = Path(os.environ.get("STORAGE_DIR", ROOT / "storage"))
+    if not storage.is_absolute():
+        storage = ROOT / storage
+    return CollectorSettings(
+        mock_site_fetch_base=os.environ.get("MOCK_SITE_FETCH_BASE", "http://127.0.0.1:8100"),
+        mock_site_public_base=os.environ.get("MOCK_SITE_PUBLIC_BASE", "http://localhost:8100"),
+        min_interval=float(os.environ.get("COLLECTOR_MIN_INTERVAL", "1.0")),
+        storage_dir=storage,
+    )

@@ -143,3 +143,13 @@ def test_updated_scenario_pages(client_updated):
     assert 1031 in all_ids and 1032 in all_ids and 1003 not in all_ids
     assert client_updated.get("/notices/1003").status_code == 200
     assert "[마감연장]" in client_updated.get("/notices/1001").text
+
+
+def test_crawl_delay_configurable(monkeypatch):
+    from mock_site.app import robots_txt
+    assert "Crawl-delay: 1\n" in robots_txt()          # 기본값
+    assert "Crawl-delay: 0\n" in robots_txt("0")        # 테스트용 서버
+    monkeypatch.setenv("MOCK_CRAWL_DELAY", "2.5")
+    assert "Crawl-delay: 2.5\n" in robots_txt()
+    with pytest.raises(ValueError):
+        robots_txt("-1")

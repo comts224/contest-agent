@@ -45,6 +45,25 @@
   downgrade·삭제 테스트는 실행 직전에 `current_database()`를 다시 확인한다.
 - 실제 비밀번호는 `.env`에만 둔다(커밋 금지). 접속 주소는 `127.0.0.1`을 쓴다(Windows의 localhost IPv6 지연 회피).
 - 개발 DB 볼륨을 지우는 명령(`docker compose down -v` 등)은 실행하지 않는다.
+
+## 수집기 규칙
+
+- 출처별 수집기는 `NoticeSource`(`backend/collector/base.py`)를 구현하고 `sources/__init__.py`에 등록한다.
+  pipeline·DB·서비스 코드는 출처가 바뀌어도 수정하지 않는다. 실제 전북대 수집기는 학교 허락 전까지 만들지 않는다.
+- 모든 HTTP 요청은 `SafeFetcher`를 거친다: 수집 주소의 host·port 밖은 요청하지 않음(리다이렉트도 단계별 확인),
+  robots.txt 준수(무시 옵션 금지, Crawl-delay 소수 허용), 요청 간격, 타임아웃(연결 5초·읽기 15초),
+  크기 제한(HTML 2MB·첨부 20MB), 최대 50페이지.
+- 재시도 횟수 = 첫 요청 실패 후 다시 보내는 횟수(기본 3). 총 시도 = 1 + 재시도(최대 4회).
+  타임아웃·연결 오류·5xx·429만 재시도한다.
+- 가상 공지 수집기는 HTTP로 받은 HTML만 쓴다. 가상 서버 원본 데이터 파일·서버 코드·정답 데이터를 읽지 않는다.
+- 내부 수집 주소(`MOCK_SITE_FETCH_BASE`)와 사용자용 원본 링크(`MOCK_SITE_PUBLIC_BASE`)를 구분하고, DB에는 원본 링크만 저장한다.
+- 저장 전 HTML에서 실행 요소(script·iframe 등)·이벤트 속성·위험한 링크를 제거하고, HTML·텍스트의 개인정보를
+  `[이메일 비공개]`·`[전화번호 비공개]`·`[주민등록번호 비공개]`로 바꾼다(부서 대표 연락처 포함).
+- DB 저장은 공지 1건 단위로 커밋한다. 목록에서 사라진 공지는 삭제하지 않는다.
+- 사라진 첨부 행은 상세 페이지와 첨부 목록을 정상적으로 읽은 경우에만 지운다(요청 실패·파싱 오류는 삭제 사유가 아님).
+- 첨부는 `storage/attachments/{sha256}.확장자`에 보관하고 이전 버전 파일은 지우지 않는다(Git 제외).
+  다운로드 성공(`download_status='ok'`)은 문서가 정상이라는 뜻이 아니다. `parse_status`는 파서 단계에서 판정한다.
+- 실제 학교 데이터의 첨부 수집·보관 방식은 학교 허락 조건에 따라 추후 결정한다.
 - 최근 목록에서 사라졌다는 이유만으로 공지를 삭제·비활성화하지 않는다.
 - 변경 이력 저장은 초기 버전에서 하지 않는다.
 
@@ -71,7 +90,8 @@
 - `mock_site/` — 가상 공지 서버 (독립 실행, 포트 8100)
 - `tools/mock_data/` — 가상 공지 작성 원본, 데이터·첨부파일 생성 스크립트
 - `eval/` — 평가용 정답 데이터와 그 검증 테스트
-- `backend/` — 서비스 백엔드. 현재 `config.py`(환경 설정), `db/`(모델·세션·해시·저장 헬퍼·마이그레이션)
+- `backend/` — 서비스 백엔드. 현재 `config.py`(환경 설정), `db/`(모델·세션·해시·저장 헬퍼·마이그레이션),
+  `collector/`(수집 계층: 공통 인터페이스·안전한 HTTP·정제·첨부 저장·실행)
 - Docker Compose 프로젝트 이름은 `contest-agent`로 고정한다(다른 프로젝트와 리소스 분리).
 
 ## 자주 쓰는 명령
@@ -82,5 +102,6 @@
 .venv\Scripts\python -m pytest                          # 전체 테스트 (DB 테스트는 PostgreSQL 실행 시)
 docker compose up -d postgres                            # DB 실행
 .venv\Scripts\python -m alembic upgrade head            # 개발 DB에 마이그레이션 적용
+.venv\Scripts\python -m backend.collector.run --source mock_site   # 가상 서버 수집(서버 8100 실행 필요)
 .venv\Scripts\python -m uvicorn mock_site.app:app --port 8100 --reload
 ```

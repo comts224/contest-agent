@@ -57,6 +57,21 @@ docker compose up -d postgres
 - 검색·수집 대상 출처: `ENABLED_SOURCES` (기본 `mock_site`)
 - 개발 데이터 보존을 위해 `docker compose down -v`는 사용하지 않는다.
 
+## 수집기 (가상 공지 서버 → PostgreSQL)
+
+```powershell
+docker compose up -d postgres mock_site      # 또는 uvicorn으로 가상 서버를 8100에 실행
+.venv\Scripts\python -m backend.collector.run --source mock_site
+```
+
+- 목록 페이지를 끝까지 따라가며 상세·첨부를 HTTP로 수집하고, 개인정보·실행 요소를 제거한 뒤 저장한다.
+- 출처는 `ENABLED_SOURCES`에 있어야 한다. 실행 결과는 `crawl_runs`에 기록되고 화면에 요약이 출력된다.
+- 종료 코드: 0 성공 / 2 일부 실패(partial) / 1 실패.
+- 첨부는 `storage/attachments/`(Git 제외)에 SHA-256 이름으로 저장된다.
+- 가상 서버의 robots.txt `Crawl-delay`(기본 1초, `MOCK_CRAWL_DELAY`)를 지키므로 1회 수집에 약 50초 걸린다.
+- 주소 설정: `MOCK_SITE_FETCH_BASE`(수집기가 요청할 내부 주소, Docker 안에서는 `http://mock_site:8100`),
+  `MOCK_SITE_PUBLIC_BASE`(DB에 저장할 원본 링크, 기본 `http://localhost:8100`).
+
 ## 테스트
 
 ```powershell
@@ -66,3 +81,4 @@ docker compose up -d postgres
 - DB 테스트는 `TEST_DATABASE_URL`(이름이 `_test`로 끝나는 별도 DB)만 사용한다. 없으면 자동 생성한다.
 - 테스트 DB가 설정되지 않았거나 PostgreSQL이 꺼져 있으면 DB 테스트는 건너뛴다.
   테스트 DB가 개발 DB와 같으면 DB 테스트를 중단하고 오류로 보고한다.
+- 수집기 테스트는 가상 서버를 임시 포트로 직접 띄우고(Crawl-delay 0) 테스트 DB에서만 실행한다.

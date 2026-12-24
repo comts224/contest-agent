@@ -1,6 +1,8 @@
 """정답 데이터 분리·비밀 정보 보호 정적 검사(DB 불필요)."""
 
 import re
+
+import pytest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -30,3 +32,38 @@ def test_alembic_ini_has_no_url_and_is_ascii():
     raw = (ROOT / "alembic.ini").read_bytes()
     raw.decode("ascii")  # cp949 환경에서도 읽히도록 ASCII만 허용
     assert b"sqlalchemy.url" not in raw and b"postgresql" not in raw
+
+
+def test_collector_reads_only_http_never_mock_data_or_truth():
+    """수집기는 가상 서버 원본 데이터·코드와 정답 데이터를 읽지 않고 HTTP 응답만 쓴다."""
+    collector = BACKEND / "collector"
+    banned_imports = re.compile(r"^\s*(from|import)\s+(mock_site|eval|tools)(\.|\s|$)", re.M)
+    banned_text = ("notices.json", "mock_notices_truth", "mock_site/data", "mock_site\\\\data", "data_store",
+                   "eval/truth", "tools/mock_data")
+    files = list(collector.rglob("*.py"))
+    assert files
+    for path in files:
+        src = path.read_text(encoding="utf-8")
+        assert not banned_imports.search(src), path.name
+        for t in banned_text:
+            assert t not in src, (path.name, t)
+
+
+def test_no_real_school_collector_registered():
+    from backend.collector.sources import UnknownSource, build_source
+    from backend.config import collector_settings
+
+    with pytest.raises(UnknownSource):
+        build_source("jbnu", collector_settings())
+    assert not (BACKEND / "collector" / "sources" / "jbnu.py").exists()
+
+
+def test_collector_settings_separate_fetch_and_public_urls(monkeypatch):
+    from backend.config import collector_settings
+
+    monkeypatch.setenv("MOCK_SITE_FETCH_BASE", "http://mock_site:8100")
+    monkeypatch.setenv("MOCK_SITE_PUBLIC_BASE", "http://localhost:8100")
+    monkeypatch.setenv("STORAGE_DIR", "storage")
+    s = collector_settings()
+    assert s.mock_site_fetch_base == "http://mock_site:8100" and s.mock_site_public_base == "http://localhost:8100"
+    assert s.storage_dir.is_absolute() and s.storage_dir.name == "storage"

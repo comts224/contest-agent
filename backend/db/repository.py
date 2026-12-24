@@ -116,3 +116,15 @@ def listed_notices(s: Session, enabled_sources: list[str]) -> list[Notice]:
     stmt = (select(Notice).where(Notice.source.in_(enabled_sources))
             .order_by(Notice.posted_at.desc().nulls_last(), Notice.id.desc()))
     return list(s.execute(stmt).scalars())
+
+
+def delete_missing_attachments(s: Session, notice_id: int, keep_filenames: set[str]) -> list[str]:
+    """현재 상세 페이지에 없는 첨부 행을 지운다. 첨부 목록을 정상적으로 수집한 경우에만 호출해야 한다.
+    저장소의 파일은 지우지 않는다. 지운 파일명 목록을 돌려준다."""
+    rows = s.execute(select(Attachment).where(Attachment.notice_id == notice_id)).scalars().all()
+    removed = [a.filename for a in rows if a.filename not in keep_filenames]
+    for a in rows:
+        if a.filename in removed:
+            s.delete(a)
+    s.flush()
+    return sorted(removed)

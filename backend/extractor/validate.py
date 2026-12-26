@@ -4,7 +4,8 @@
 
 - 근거 인용: 모든 항목의 quote가 해당 문서(source) 원문에 실제로 있어야 한다(공백만 정규화). 없으면 버린다.
 - 날짜: 인용문 안에서 그 날짜(월·일, 연도가 적혀 있으면 연도까지)를 찾을 수 있어야 하고, 요일이 적혀 있으면
-  실제 달력과 맞아야 한다. 시각은 인용문에 시각이 있을 때만 남긴다. '공고일'은 게시일로 바꾼다.
+  실제 달력과 맞아야 한다. 인용문에 연도가 없으면 모델이 낸 연도를 쓰지 않고 공고일·요일로 유일하게 정해질 때만
+  확정한다(resolve_year, field_status.apply_period.year_inferred에 근거 기록). 여러 해석이 가능하면 미확인. 시각은 인용문에 시각이 있을 때만 남긴다. '공고일'은 게시일로 바꾼다.
 - 충돌: 날짜 후보가 서로 다르면 필드를 비우고 충돌로 기록한다(임의 선택 금지).
 - 불완전 첨부: 공지에 분석 실패·불완전·미지원·미다운로드 첨부가 하나라도 있으면 지원 자격·제출 서류를
   'confirmed'로 두지 않는다. 불완전 첨부만 근거인 항목도 확정하지 않는다.
@@ -15,7 +16,6 @@
 
 from __future__ import annotations
 
-import calendar
 import re
 import unicodedata
 from dataclasses import dataclass, field
@@ -71,6 +71,7 @@ class _Checker:
         self.posted_at = posted_at
         self.issues: list[str] = []
         self.evidence: list[dict[str, Any]] = []
+        self.year_notes: list[str] = []  # 원문에 연도가 없어 코드가 확정한 날짜(근거 포함)
         # 지시문처럼 보이는 줄(문장). 인용이 이 줄의 일부이거나 이 줄을 포함하면 근거로 쓰지 않는다.
         self.injected: dict[str, list[str]] = {}
         for k, raw in documents.items():
@@ -115,30 +116,50 @@ class _Checker:
                 return None
             d = self.posted_at
         else:
-            try:
-                d = date.fromisoformat(c.date or "")
-            except ValueError:
+            md = _model_date(c.date)
+            if md is None:
                 self.issues.append(f"bad_date_format:{fld}")
                 return None
-            if not self._date_in_quote(fld, d, q):
+            d = self._date_in_quote(fld, md, q)
+            if d is None:
                 return None
         t = self._time(fld, c.time, q)
         self.evidence.append({"field": fld, "source": c.source, "quote": q})
         return d, t
 
-    def _date_in_quote(self, fld: str, d: date, q: str) -> bool:
-        found = False
+    def _date_in_quote(self, fld: str, md: tuple[int | None, int, int], q: str) -> date | None:
+        """인용문에서 모델이 낸 월·일을 찾는다. 연도가 인용문에 있으면 그 연도와 같아야 하고,
+        없으면 resolve_year로 유일하게 정해질 때만 확정한다(모델이 낸 연도는 근거로 쓰지 않음)."""
+        my, mo, dd = md
+        seen_md = False
         for m in _DATE_RE.finditer(q):
-            y, mo, dd, wd = m.group(1), int(m.group(2)), int(m.group(3)), m.group(4)
-            if (mo, dd) != (d.month, d.day) or (y is not None and int(y) != d.year):
+            y, qm, qd, wd = m.group(1), int(m.group(2)), int(m.group(3)), m.group(4)
+            if (qm, qd) != (mo, dd):
                 continue
-            if wd is not None and WEEKDAYS[calendar.weekday(d.year, d.month, d.day)] != wd:
-                self.issues.append(f"weekday_mismatch:{fld}:{d.isoformat()}({wd})")
-                return False
-            found = True
-        if not found:
-            self.issues.append(f"date_not_in_quote:{fld}")
-        return found
+            seen_md = True
+            if y is not None:
+                if my is not None and int(y) != my:
+                    continue
+                try:
+                    d = date(int(y), mo, dd)
+                except ValueError:
+                    continue
+                if wd is not None and WEEKDAYS[d.weekday()] != wd:
+                    self.issues.append(f"weekday_mismatch:{fld}:{d.isoformat()}({wd})")
+                    return None
+                return d
+            year, why = resolve_year(mo, dd, wd, self.posted_at)
+            if year is None:
+                self.issues.append(f"year_unresolved:{fld}:{why}")
+                return None
+            d = date(year, mo, dd)
+            note = f"{fld}:{d.isoformat()}({why})"
+            if my is not None and my != year:
+                note += f" model_year={my}"
+            self.year_notes.append(note)
+            return d
+        self.issues.append(f"date_not_in_quote:{fld}" if not seen_md else f"year_not_matching_quote:{fld}")
+        return None
 
     def _time(self, fld: str, value: str | None, q: str) -> time | None:
         if not value:
@@ -157,6 +178,55 @@ class _Checker:
             self.issues.append(f"time_not_in_quote:{fld}")
             return None
         return t
+
+
+# 연도 없는 날짜: 공고일 기준 허용 범위. 요일이 있으면 1년 범위 안에서 요일이 맞는 해가 하나일 때만,
+# 요일이 없으면 더 좁은 범위(공고일 31일 전 ~ 183일 후) 안에 들어가는 해가 하나일 때만 확정한다.
+YEAR_WINDOW_BEFORE = 31
+YEAR_WINDOW_AFTER_WITH_WEEKDAY = 333
+YEAR_WINDOW_AFTER_NO_WEEKDAY = 183
+
+
+def resolve_year(month: int, day: int, weekday: str | None, posted: date | None) -> tuple[int | None, str]:
+    """(연도, 근거) 또는 (None, 확정하지 못한 이유)."""
+    if posted is None:
+        return None, "no_posted_date"
+    after = YEAR_WINDOW_AFTER_WITH_WEEKDAY if weekday else YEAR_WINDOW_AFTER_NO_WEEKDAY
+    lo, hi = posted.toordinal() - YEAR_WINDOW_BEFORE, posted.toordinal() + after
+    in_window = []
+    for y in (posted.year - 1, posted.year, posted.year + 1):
+        try:
+            d = date(y, month, day)
+        except ValueError:
+            continue
+        if lo <= d.toordinal() <= hi:
+            in_window.append(d)
+    if weekday:
+        matches = [d for d in in_window if WEEKDAYS[d.weekday()] == weekday]
+        if len(matches) == 1:
+            return matches[0].year, "posted_date+weekday"
+        return None, "weekday_no_match" if not matches else "ambiguous"
+    if len(in_window) == 1:
+        return in_window[0].year, "posted_date_window"
+    return None, "out_of_window" if not in_window else "ambiguous"
+
+
+_MD_ONLY = re.compile(r"^-*(\d{1,2})-(\d{1,2})$")
+
+
+def _model_date(value: str | None) -> tuple[int | None, int, int] | None:
+    """모델이 낸 날짜 → (연도|None, 월, 일). 'YYYY-MM-DD' 외에 연도 없는 'MM-DD'·'--MM-DD'도 받는다."""
+    if not value:
+        return None
+    try:
+        d = date.fromisoformat(value)
+        return d.year, d.month, d.day
+    except ValueError:
+        pass
+    m = _MD_ONLY.match(value.strip())
+    if m and 1 <= int(m.group(1)) <= 12 and 1 <= int(m.group(2)) <= 31:
+        return None, int(m.group(1)), int(m.group(2))
+    return None
 
 
 def _hm(ampm: str | None, h: int, mi: int) -> tuple[int, int]:
@@ -229,6 +299,8 @@ def validate(ex: Extraction, documents: dict[str, str], attachment_status: dict[
     else:
         apply_type = "unknown"
         period_status = {"status": "unknown", "reason": "원문에서 신청 기간을 확인하지 못함"}
+    if ck.year_notes and apply_type == "period":
+        period_status = {**period_status, "year_inferred": ck.year_notes}
     fs["apply_period"] = period_status
 
     # 모델이 보고한 충돌(검증 불가한 주장이므로 해당 필드를 확정하지 않는 데만 쓴다)

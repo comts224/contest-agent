@@ -311,3 +311,28 @@ def test_api_error_keeps_previous_result(session_factory, seeded):
     r = run(session_factory, FakeLLM(responder({"A": TransientError("503 x4")})), force=True)
     assert r.stopped.startswith("api_unavailable")
     assert meta(session_factory, seeded["A"]).extraction_status == "ok"
+
+
+def test_source_id_option_limits_targets_and_protects_others(session_factory, seeded, tmp_path):
+    run(session_factory, FakeLLM(responder()))
+    before_b = meta(session_factory, seeded["B"])
+    llm = FakeLLM(responder())
+    dump = tmp_path / "raw.jsonl"
+    r = run(session_factory, llm, force=True, source_ids=["9001"], dump_path=dump)
+    assert r.selected == 1 and len(llm.calls) == 1 and r.results[0]["source_id"] == "9001"
+    after_b = meta(session_factory, seeded["B"])
+    assert after_b.extracted_at == before_b.extracted_at and after_b.analysis_input_hash == before_b.analysis_input_hash
+    import json as _json
+    line = _json.loads(dump.read_text(encoding="utf-8"))
+    assert line["source_id"] == "9001" and line["raw"] and "apply_type" in line["raw"][0]
+
+
+def test_source_id_without_force_skips_up_to_date(session_factory, seeded):
+    run(session_factory, FakeLLM(responder()))
+    assert run(session_factory, FakeLLM(responder()), source_ids=["9001"]).selected == 0
+
+
+def test_unknown_source_id_selects_nothing_and_empty_list_rejected(session_factory, seeded):
+    assert run(session_factory, FakeLLM(responder()), source_ids=["no-such"]).selected == 0
+    with pytest.raises(ValueError):
+        run(session_factory, FakeLLM(responder()), source_ids=[])

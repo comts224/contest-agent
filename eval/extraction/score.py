@@ -9,6 +9,7 @@
 - 지원 자격·제출 서류: 항목 재현율·정밀도(공백·문장부호를 뺀 뒤 포함 관계 또는 유사도 0.75 이상이면 일치)
 - 조건 종류(학과·학년·재학 상태 등) 재현율·정밀도
 - 손상 첨부에만 있는 정보: 자격·서류를 '확정'하거나 정답 항목을 만들어 내면 fabrication
+- 누락 구분: 손상 첨부에만 있어 확인할 수 없는 정보(misses_unverifiable)와 실제 추출 오류(misses_extraction_error)
 """
 
 from __future__ import annotations
@@ -121,6 +122,16 @@ def aggregate(rows: list[dict[str, Any]]) -> dict[str, Any]:
         empties = [r[name]["empty_ok"] for r in done if "empty_ok" in r[name]]
         out[f"{name}_empty_correct"] = f"{sum(empties)}/{len(empties)}"
         out[f"{name}_fabricated_from_corrupt"] = [r["id"] for r in done if r[name].get("fabricated")]
+        # 누락 구분: 손상 첨부에만 있어 확인할 수 없는 정보(정상 처리) vs 실제 추출 오류
+        unverifiable = sum(r[name]["truth"] - r[name]["truth_found"] for r in done if r[name].get("corrupt_only"))
+        real_miss = sum(r[name]["truth"] - r[name]["truth_found"] for r in done if not r[name].get("corrupt_only"))
+        wrong = sum(r[name]["got"] - r[name]["got_correct"] for r in done)
+        tv = sum(r[name]["truth"] for r in done if not r[name].get("corrupt_only"))
+        out[f"{name}_misses_unverifiable"] = unverifiable
+        out[f"{name}_misses_extraction_error"] = real_miss
+        out[f"{name}_unmatched_outputs"] = wrong
+        out[f"{name}_recall_verifiable_only"] = round(
+            sum(r[name]["truth_found"] for r in done if not r[name].get("corrupt_only")) / tv, 3) if tv else None
     ct = sum(len(r["conditions"]["truth"]) for r in done)
     cg = sum(r["conditions"]["got_total"] for r in done)
     out["condition_kind_recall"] = round(sum(r["conditions"]["truth_found"] for r in done) / ct, 3) if ct else None

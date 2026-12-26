@@ -48,6 +48,8 @@ def test_oracle_scores_perfectly():
     assert s["documents_precision"] == 1.0 and s["condition_kind_recall"] == 1.0
     assert s["eligibility_fabricated_from_corrupt"] == [] and s["documents_fabricated_from_corrupt"] == []
     assert s["documents_empty_correct"] == "7/7"
+    assert s["eligibility_misses_unverifiable"] == 3 and s["eligibility_misses_extraction_error"] == 0
+    assert s["documents_recall_verifiable_only"] == 1.0
 
 
 def test_fabrication_and_errors_are_detected():

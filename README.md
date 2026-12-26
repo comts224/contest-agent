@@ -94,6 +94,7 @@ docker compose up -d postgres mock_site      # 또는 uvicorn으로 가상 서�
 .venv\Scripts\python -m backend.extractor.run --live         # 실제 호출(분석 없음·오래된 분석만)
 .venv\Scripts\python -m backend.extractor.run --live --retry-failed   # failed 재시도
 .venv\Scripts\python -m backend.extractor.run --live --outdated       # 모델·프롬프트 버전이 바뀐 공지
+.venv\Scripts\python -m backend.extractor.run --live --force --source-id 1013   # 특정 공지만 재분석
 .venv\Scripts\python -m eval.extraction.evaluate             # 정답과 비교한 정확도(평가 전용)
 .venv\Scripts\python -m eval.extraction.synthetic --dry-run  # 합성 사례(주입·충돌·불완전·정보 없음)
 ```

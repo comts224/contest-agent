@@ -18,6 +18,7 @@ import json
 import math
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Callable
 
 from pydantic import ValidationError
@@ -75,11 +76,17 @@ def notice_input(s: Session, n: Notice) -> NoticeInput:
 
 
 def select_targets(s: Session, enabled_sources: list[str], model: str, *, retry_failed: bool = False,
-                   outdated: bool = False, force: bool = False) -> tuple[list[Target], list[dict[str, Any]]]:
+                   outdated: bool = False, force: bool = False, source_ids: list[str] | None = None,
+                   ) -> tuple[list[Target], list[dict[str, Any]]]:
+    """source_ids를 주면 그 공지만 대상으로 한다(다른 공지는 건드리지 않음). 최신 결과도 다시 분석하려면 force."""
     if not enabled_sources:
         raise ValueError("enabled_sources가 비어 있음")
-    notices = s.execute(select(Notice).where(Notice.source.in_(enabled_sources))
-                        .order_by(Notice.source, Notice.source_id)).scalars().all()
+    stmt = select(Notice).where(Notice.source.in_(enabled_sources))
+    if source_ids is not None:
+        if not source_ids:
+            raise ValueError("source_ids가 비어 있음")
+        stmt = stmt.where(Notice.source_id.in_(source_ids))
+    notices = s.execute(stmt.order_by(Notice.source, Notice.source_id)).scalars().all()
     targets, skipped = [], []
     for n in notices:
         pending = s.execute(select(Attachment.filename).where(
@@ -118,26 +125,29 @@ class Outcome:
     validated: Validated | None
     failure: str | None
     usage: dict[str, int]
+    raw: list[str | None] = field(default_factory=list)  # 모델 원본 응답(디버그 덤프용, DB에는 저장하지 않음)
 
 
 def extract_one(client: LLMClient, prompt: BuiltPrompt, posted_at) -> Outcome:
     """API 장애·할당량·예산 오류는 그대로 올린다(호출한 쪽이 실행을 멈춤)."""
     usage = {"input_tokens": 0, "output_tokens": 0, "thinking_tokens": 0, "calls": 0}
+    raw: list[str | None] = []
     user = prompt.user
     for attempt in range(2):
         try:
             resp = client.generate(prompt.system, user, Extraction)
         except BlockedResponse as e:
             usage["calls"] += 1
-            return Outcome(None, f"blocked:{e}", usage)
+            return Outcome(None, f"blocked:{e}", usage, raw)
         usage["calls"] += 1
         for k in ("input_tokens", "output_tokens", "thinking_tokens"):
             usage[k] += getattr(resp, k) or 0
+        raw.append(resp.text)
         ex = _parse(resp)
         if ex is not None:
-            return Outcome(validate(ex, prompt.documents, prompt.attachment_status, posted_at), None, usage)
+            return Outcome(validate(ex, prompt.documents, prompt.attachment_status, posted_at), None, usage, raw)
         user = prompt.user + RETRY_NOTE
-    return Outcome(None, "invalid_response", usage)
+    return Outcome(None, "invalid_response", usage, raw)
 
 
 def _category(site_category: str | None) -> str:
@@ -198,11 +208,12 @@ def _estimate(prompts: list[BuiltPrompt], model: str) -> dict[str, Any]:
 def run_extraction(session_factory: Callable[[], Session], client: LLMClient | None, *, model: str,
                    enabled_sources: list[str], dry_run: bool = False, retry_failed: bool = False,
                    outdated: bool = False, force: bool = False, limit: int | None = None,
+                   source_ids: list[str] | None = None, dump_path: Path | None = None,
                    now: datetime | None = None) -> ExtractReport:
     report = ExtractReport(dry_run=dry_run)
     with session_factory() as s:
         targets, skipped = select_targets(s, enabled_sources, model, retry_failed=retry_failed,
-                                          outdated=outdated, force=force)
+                                          outdated=outdated, force=force, source_ids=source_ids)
     report.skipped = skipped
     if limit is not None:
         targets = targets[:limit]
@@ -237,6 +248,11 @@ def run_extraction(session_factory: Callable[[], Session], client: LLMClient | N
             break
         finally:
             report.api_requests = getattr(getattr(client, "budget", None), "used_run", report.api_requests)
+        if dump_path is not None:
+            dump_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(dump_path, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"source_id": t.source_id, "model": client.model, "prompt_version": PROMPT_VERSION,
+                                    "raw": out.raw}, ensure_ascii=False) + "\n")
         with session_factory() as s:
             n = s.execute(select(Notice).where(Notice.id == t.notice_id).with_for_update()).scalar_one()
             if hashing.analysis_input_hash(current_analysis_input(s, n.id)) != hashing.analysis_input_hash(snapshot):

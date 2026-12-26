@@ -159,6 +159,10 @@ class NoticeMeta(Base):
         CheckConstraint("apply_start_time IS NULL OR apply_start_date IS NOT NULL", name="start_time_needs_date"),
         CheckConstraint("(apply_end_date IS NULL) = (apply_end_at IS NULL)", name="end_at_matches_date"),
         CheckConstraint(f"analysis_input_hash ~ '{SHA256_RE}'", name="analysis_input_hash_format"),
+        CheckConstraint("extractor <> 'gemini' OR (model IS NOT NULL AND prompt_version IS NOT NULL)",
+                        name="llm_version_recorded"),
+        CheckConstraint("extraction_status <> 'failed' OR (apply_type = 'unknown' AND apply_end_date IS NULL "
+                        "AND required_documents = '[]'::jsonb)", name="failed_has_no_values"),
     )
 
     notice_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("notices.id", ondelete="CASCADE"),
@@ -184,6 +188,16 @@ class NoticeMeta(Base):
                                                    server_default=func.now())
     analysis_input: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     analysis_input_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    # 0003: Gemini 구조화 추출
+    summary: Mapped[str | None] = mapped_column(Text)         # AI 요약(원문에 없는 숫자가 있으면 저장하지 않음)
+    apply_method: Mapped[str | None] = mapped_column(Text)
+    conflicts: Mapped[list[Any]] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
+    # 필드별 상태: {apply_period|eligibility|required_documents: {status: confirmed|partial|conflict|unknown,
+    #  reason}, unverifiable: [...], issues: [...]}. 실패 시 {error: 사유}
+    field_status: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    model: Mapped[str | None] = mapped_column(Text)
+    prompt_version: Mapped[str | None] = mapped_column(Text)
+    usage: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
 
     notice: Mapped[Notice] = relationship(back_populates="meta")
 

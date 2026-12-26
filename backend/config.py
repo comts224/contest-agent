@@ -85,3 +85,44 @@ def collector_settings() -> CollectorSettings:
         min_interval=float(os.environ.get("COLLECTOR_MIN_INTERVAL", "1.0")),
         storage_dir=storage,
     )
+
+
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+
+
+@dataclass(frozen=True)
+class GeminiSettings:
+    """Gemini 구조화 추출 설정(.env).
+
+    - GEMINI_API_KEY: 비밀 값. 출력·로그에 남기지 않는다(repr에서도 가린다).
+    - GEMINI_MODEL: 모델 ID(기본 gemini-3.5-flash-lite: 안정판, 무료 등급, 구조화 출력 지원).
+    - GEMINI_TIMEOUT: 요청 1회 제한 시간(초). 재시도는 3회(총 4회 시도), 429·5xx·타임아웃만.
+    - GEMINI_MIN_INTERVAL: 요청 사이 최소 간격(초). 무료 등급 분당 한도 보호.
+    - GEMINI_MAX_CALLS_PER_RUN: 실행 1회당 API 요청 상한(재시도 포함).
+    - GEMINI_CALL_BUDGET: 이번 단계 전체 API 요청 상한. 사용 기록(storage/llm_calls.jsonl)으로 센다.
+    """
+
+    api_key: str | None
+    model: str
+    timeout: float
+    min_interval: float
+    max_calls_per_run: int
+    call_budget: int
+    usage_log: Path
+
+    def __repr__(self) -> str:  # API 키 노출 방지
+        return (f"GeminiSettings(api_key={'set' if self.api_key else 'missing'}, model={self.model!r}, "
+                f"timeout={self.timeout}, min_interval={self.min_interval}, "
+                f"max_calls_per_run={self.max_calls_per_run}, call_budget={self.call_budget})")
+
+
+def gemini_settings() -> GeminiSettings:
+    return GeminiSettings(
+        api_key=os.environ.get("GEMINI_API_KEY") or None,
+        model=os.environ.get("GEMINI_MODEL") or DEFAULT_GEMINI_MODEL,
+        timeout=float(os.environ.get("GEMINI_TIMEOUT", "60")),
+        min_interval=float(os.environ.get("GEMINI_MIN_INTERVAL", "4.5")),
+        max_calls_per_run=int(os.environ.get("GEMINI_MAX_CALLS_PER_RUN", "40")),
+        call_budget=int(os.environ.get("GEMINI_CALL_BUDGET", "100")),
+        usage_log=collector_settings().storage_dir / "llm_calls.jsonl",
+    )

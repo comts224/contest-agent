@@ -115,3 +115,18 @@ def session_factory(migrated, test_db_name):
     finally:
         outer.rollback()
         conn.close()
+
+
+@pytest.fixture(autouse=True)
+def _no_real_gemini(request, monkeypatch):
+    """테스트는 실제 Gemini API를 부르지 않는다. RUN_LIVE_GEMINI=1이고 live 표시가 있는 테스트만 예외."""
+    if os.environ.get("RUN_LIVE_GEMINI") == "1" and request.node.get_closest_marker("live_gemini"):
+        return
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    from backend.extractor import llm
+
+    def blocked(self, *a, **k):
+        raise AssertionError("테스트에서 실제 Gemini 호출 시도")
+
+    monkeypatch.setattr(llm.GeminiClient, "_sdk_send", blocked)
+

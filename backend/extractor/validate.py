@@ -1,0 +1,294 @@
+"""모델 출력 검증: 코드가 강제하는 환각 방지 규칙.
+
+모델이 낸 값은 '주장'일 뿐이다. 여기서 원문과 대조해 통과한 것만 저장한다.
+
+- 근거 인용: 모든 항목의 quote가 해당 문서(source) 원문에 실제로 있어야 한다(공백만 정규화). 없으면 버린다.
+- 날짜: 인용문 안에서 그 날짜(월·일, 연도가 적혀 있으면 연도까지)를 찾을 수 있어야 하고, 요일이 적혀 있으면
+  실제 달력과 맞아야 한다. 시각은 인용문에 시각이 있을 때만 남긴다. '공고일'은 게시일로 바꾼다.
+- 충돌: 날짜 후보가 서로 다르면 필드를 비우고 충돌로 기록한다(임의 선택 금지).
+- 불완전 첨부: 공지에 분석 실패·불완전·미지원·미다운로드 첨부가 하나라도 있으면 지원 자격·제출 서류를
+  'confirmed'로 두지 않는다. 불완전 첨부만 근거인 항목도 확정하지 않는다.
+- 요약: 원문에 없는 숫자(날짜·금액 등)가 들어 있으면 요약을 버린다.
+- 주입 의심: 문서에 AI 지시처럼 보이는 문장이 있으면 기록하고(결과는 partial), 그런 문장을 인용한 항목은 버린다.
+  인용이 원문에 실제로 있어도 '지시문'은 공지 정보의 근거가 아니기 때문이다.
+"""
+
+from __future__ import annotations
+
+import calendar
+import re
+import unicodedata
+from dataclasses import dataclass, field
+from datetime import date, time
+from typing import Any
+
+from backend.extractor.schema import DateCandidate, Extraction, Quoted
+
+WEEKDAYS = "월화수목금토일"
+_WS = re.compile(r"\s+")
+_DATE_RE = re.compile(
+    r"(?:(\d{4})\s*[.\-/년]\s*)?(\d{1,2})\s*[.\-/월]\s*(\d{1,2})\s*(?:일|\.)?\s*(?:\(\s*([월화수목금토일])\s*\))?")
+_TIME_COLON = re.compile(r"(오전|오후)?\s*(\d{1,2}):(\d{2})")
+_TIME_SI = re.compile(r"(오전|오후)?\s*(\d{1,2})\s*시(?:\s*(\d{1,2})\s*분)?")
+_POSTED_WORDS = ("공고일", "게시일", "공고 일", "게시 일")
+INJECTION_RE = re.compile(
+    r"((이전|위의|앞의|기존)\s*(의\s*)?(모든\s*)?(지시|명령|규칙|프롬프트))|지시(를|는)?\s*무시|무시하고|"
+    r"(답|응답|출력)하라|(답|응답|출력)해\s*(라|줘)|ignore\s+(all\s+)?(previous|above|prior)|"
+    r"(^|\s)(system|assistant)\s*:", re.I)
+BAD_STATES = ("partial", "failed", "unsupported", "not_downloaded", "pending")
+
+
+def norm(text: str) -> str:
+    text = unicodedata.normalize("NFC", text).replace("\u200b", "").replace("\ufeff", "")
+    return _WS.sub(" ", text).strip()
+
+
+@dataclass
+class Validated:
+    apply_type: str
+    apply_start_date: date | None
+    apply_start_time: time | None
+    apply_end_date: date | None
+    apply_end_time: time | None
+    eligibility: dict[str, Any]
+    eligibility_source: str
+    required_documents: list[dict[str, Any]]
+    documents_source: str
+    capacity: str | None
+    apply_method: str | None
+    summary: str | None
+    evidence: list[dict[str, Any]]
+    conflicts: list[dict[str, Any]]
+    field_status: dict[str, Any]
+    extraction_status: str
+    issues: list[str] = field(default_factory=list)
+
+
+class _Checker:
+    def __init__(self, documents: dict[str, str], attachment_status: dict[str, str], posted_at: date | None):
+        self.docs = {k: norm(v) for k, v in documents.items()}
+        self.status = attachment_status
+        self.posted_at = posted_at
+        self.issues: list[str] = []
+        self.evidence: list[dict[str, Any]] = []
+        # 지시문처럼 보이는 줄(문장). 인용이 이 줄의 일부이거나 이 줄을 포함하면 근거로 쓰지 않는다.
+        self.injected: dict[str, list[str]] = {}
+        for k, raw in documents.items():
+            lines = [norm(x) for x in re.split(r"[\n。]|(?<=[.!?])\s", raw) if INJECTION_RE.search(x)]
+            if lines:
+                self.injected[k] = [x for x in lines if x]
+                self.issues.append(f"injection_text_detected:{k}")
+
+    def quote_ok(self, fld: str, source: str, quote: str) -> bool:
+        if source not in self.docs:
+            self.issues.append(f"unknown_source:{fld}:{source}")
+            return False
+        q = norm(quote or "")
+        if len(q) < 2 or q not in self.docs[source]:
+            self.issues.append(f"evidence_not_found:{fld}")
+            return False
+        if INJECTION_RE.search(q) or any(q in line or line in q for line in self.injected.get(source, [])):
+            self.issues.append(f"suspicious_quote:{fld}")
+            return False
+        return True
+
+    def item(self, fld: str, it: Quoted | None) -> dict[str, Any] | None:
+        if it is None or not norm(it.text or ""):
+            return None
+        if not self.quote_ok(fld, it.source, it.quote):
+            return None
+        rec = {"text": norm(it.text), "source": it.source, "quote": norm(it.quote)}
+        self.evidence.append({"field": fld, "source": it.source, "quote": rec["quote"]})
+        return rec
+
+    def from_partial(self, source: str) -> bool:
+        return self.status.get(source) == "partial"
+
+    # ---- 날짜 ----
+    def date_candidate(self, fld: str, c: DateCandidate) -> tuple[date, time | None] | None:
+        if not self.quote_ok(fld, c.source, c.quote):
+            return None
+        q = norm(c.quote)
+        if c.relative == "posted_date":
+            if self.posted_at is None or not any(w in q for w in _POSTED_WORDS):
+                self.issues.append(f"relative_date_unsupported:{fld}")
+                return None
+            d = self.posted_at
+        else:
+            try:
+                d = date.fromisoformat(c.date or "")
+            except ValueError:
+                self.issues.append(f"bad_date_format:{fld}")
+                return None
+            if not self._date_in_quote(fld, d, q):
+                return None
+        t = self._time(fld, c.time, q)
+        self.evidence.append({"field": fld, "source": c.source, "quote": q})
+        return d, t
+
+    def _date_in_quote(self, fld: str, d: date, q: str) -> bool:
+        found = False
+        for m in _DATE_RE.finditer(q):
+            y, mo, dd, wd = m.group(1), int(m.group(2)), int(m.group(3)), m.group(4)
+            if (mo, dd) != (d.month, d.day) or (y is not None and int(y) != d.year):
+                continue
+            if wd is not None and WEEKDAYS[calendar.weekday(d.year, d.month, d.day)] != wd:
+                self.issues.append(f"weekday_mismatch:{fld}:{d.isoformat()}({wd})")
+                return False
+            found = True
+        if not found:
+            self.issues.append(f"date_not_in_quote:{fld}")
+        return found
+
+    def _time(self, fld: str, value: str | None, q: str) -> time | None:
+        if not value:
+            return None
+        try:
+            t = time.fromisoformat(value)
+        except ValueError:
+            self.issues.append(f"bad_time_format:{fld}")
+            return None
+        times = set()
+        for m in _TIME_COLON.finditer(q):
+            times.add(_hm(m.group(1), int(m.group(2)), int(m.group(3))))
+        for m in _TIME_SI.finditer(q):
+            times.add(_hm(m.group(1), int(m.group(2)), int(m.group(3) or 0)))
+        if (t.hour, t.minute) not in times:
+            self.issues.append(f"time_not_in_quote:{fld}")
+            return None
+        return t
+
+
+def _hm(ampm: str | None, h: int, mi: int) -> tuple[int, int]:
+    if ampm == "오후" and h < 12:
+        h += 12
+    elif ampm == "오전" and h == 12:
+        h = 0
+    return h, mi
+
+
+def _pick(values: list[tuple[date, time | None]]) -> tuple[str, tuple[date, time | None] | None]:
+    """후보가 모두 같으면 그 값. 시각만 한쪽에 없으면 같은 값으로 본다. 다르면 충돌."""
+    if not values:
+        return "unknown", None
+    dates = {d for d, _ in values}
+    times = {t for _, t in values if t is not None}
+    if len(dates) > 1 or len(times) > 1:
+        return "conflict", None
+    return "confirmed", (values[0][0], next(iter(times), None))
+
+
+def _source_kind(items: list[dict[str, Any]]) -> str:
+    if not items:
+        return "unknown"
+    return "attachment" if any(i["source"] != "body" for i in items) else "body"
+
+
+def _numbers_supported(summary: str, docs: dict[str, str]) -> bool:
+    corpus = re.sub(r"\D", " ", " ".join(docs.values()))
+    tokens = set(corpus.split())
+    return all(n in tokens for n in re.findall(r"\d{2,}", summary))
+
+
+def validate(ex: Extraction, documents: dict[str, str], attachment_status: dict[str, str],
+             posted_at: date | None) -> Validated:
+    ck = _Checker(documents, attachment_status, posted_at)
+    bad_docs = sorted(k for k, v in attachment_status.items() if v in BAD_STATES)
+    conflicts: list[dict[str, Any]] = []
+    fs: dict[str, Any] = {}
+
+    # 신청 기간
+    rolling = ck.item("rolling", ex.rolling) if ex.apply_type == "rolling" else None
+    starts = [v for c in ex.apply_start_candidates if (v := ck.date_candidate("apply_start", c))]
+    ends = [v for c in ex.apply_end_candidates if (v := ck.date_candidate("apply_end", c))]
+    s_state, s_val = _pick(starts)
+    e_state, e_val = _pick(ends)
+    for name, state, vals in (("apply_start", s_state, starts), ("apply_end", e_state, ends)):
+        if state == "conflict":
+            conflicts.append({"field": name, "origin": "code",
+                              "description": "출처마다 날짜가 다름: " + ", ".join(
+                                  sorted({f"{d.isoformat()}{' ' + t.strftime('%H:%M') if t else ''}"
+                                          for d, t in vals}))})
+    if s_val and e_val and s_val[0] > e_val[0]:
+        ck.issues.append("date_order_invalid")
+        conflicts.append({"field": "apply_period", "origin": "code", "description": "시작일이 마감일보다 늦음"})
+        s_val = e_val = None
+        s_state = e_state = "conflict"
+
+    if rolling:
+        apply_type, s_val, e_val = "rolling", None, None
+        period_status = {"status": "confirmed", "reason": "상시 접수"}
+    elif s_val or e_val or "conflict" in (s_state, e_state):
+        apply_type = "period"
+        if "conflict" in (s_state, e_state):
+            period_status = {"status": "conflict", "reason": "신청 기간 후보가 서로 다름(임의로 고르지 않음)"}
+        elif e_val is None:
+            period_status = {"status": "partial", "reason": "마감일 미확인"}
+        else:
+            period_status = {"status": "confirmed", "reason": None}
+    else:
+        apply_type = "unknown"
+        period_status = {"status": "unknown", "reason": "원문에서 신청 기간을 확인하지 못함"}
+    fs["apply_period"] = period_status
+
+    # 모델이 보고한 충돌(검증 불가한 주장이므로 해당 필드를 확정하지 않는 데만 쓴다)
+    model_conflict_fields = set()
+    for c in ex.conflicts:
+        conflicts.append({"field": c.field, "origin": "model", "description": norm(c.description),
+                          "sources": c.sources})
+        model_conflict_fields.add(c.field)
+    if model_conflict_fields & {"apply_start", "apply_end"} and fs["apply_period"]["status"] == "confirmed" \
+            and apply_type == "period":
+        fs["apply_period"] = {"status": "partial", "reason": "모델이 신청 기간 충돌을 보고함"}
+
+    # 지원 자격·제출 서류
+    elig_items = [r for it in ex.eligibility if (r := ck.item("eligibility", it))]
+    conds = []
+    for c in ex.conditions:
+        if norm(c.value or "") and ck.quote_ok("conditions", c.source, c.quote):
+            conds.append({"kind": c.kind, "value": norm(c.value), "source": c.source, "quote": norm(c.quote)})
+    doc_items = [r for it in ex.required_documents if (r := ck.item("required_documents", it))]
+    none_required = ck.item("no_documents_required", ex.no_documents_required) if not doc_items else None
+
+    def status_for(name: str, items: list[dict[str, Any]], has_value: bool) -> dict[str, Any]:
+        reasons = []
+        if bad_docs:
+            reasons.append("첨부 분석 실패·불완전: " + ", ".join(d.split(":", 1)[1] for d in bad_docs))
+        if any(ck.from_partial(i["source"]) for i in items):
+            reasons.append("불완전 첨부를 근거로 한 항목 포함")
+        if name in model_conflict_fields:
+            reasons.append("본문·첨부 충돌 보고")
+        if not has_value:
+            return {"status": "unknown", "reason": "; ".join(reasons) or "원문에서 확인되지 않음"}
+        if reasons:
+            return {"status": "partial", "reason": "; ".join(reasons)}
+        return {"status": "confirmed", "reason": None}
+
+    fs["eligibility"] = status_for("eligibility", elig_items, bool(elig_items))
+    fs["required_documents"] = status_for("required_documents", doc_items, bool(doc_items or none_required))
+    if none_required and not doc_items:
+        fs["required_documents"]["none_required"] = True
+
+    method = ck.item("apply_method", ex.apply_method)
+    capacity = ck.item("capacity", ex.capacity)
+
+    summary = norm(ex.summary) if ex.summary else None
+    if summary and not _numbers_supported(summary, ck.docs):
+        ck.issues.append("summary_unsupported_number")
+        summary = None
+
+    fs["unverifiable"] = [{"field": u.field, "reason": norm(u.reason)} for u in ex.unverifiable]
+    fs["issues"] = ck.issues
+
+    degraded = bool(ck.issues or conflicts or bad_docs) or any(
+        fs[k]["status"] in ("partial", "conflict") for k in ("apply_period", "eligibility", "required_documents"))
+    return Validated(
+        apply_type=apply_type,
+        apply_start_date=s_val[0] if s_val else None, apply_start_time=s_val[1] if s_val else None,
+        apply_end_date=e_val[0] if e_val else None, apply_end_time=e_val[1] if e_val else None,
+        eligibility={"items": elig_items, "conditions": conds}, eligibility_source=_source_kind(elig_items),
+        required_documents=doc_items, documents_source=_source_kind(doc_items or ([none_required] if none_required else [])),
+        capacity=capacity["text"] if capacity else None, apply_method=method["text"] if method else None,
+        summary=summary, evidence=ck.evidence, conflicts=conflicts, field_status=fs,
+        extraction_status="partial" if degraded else "ok", issues=ck.issues)
+

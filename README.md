@@ -86,6 +86,25 @@ docker compose up -d postgres mock_site      # 또는 uvicorn으로 가상 서�
 - 사유는 `attachments.parse_error`, 파서 버전은 `parser_version`에 기록된다.
 - 파일마다 별도 프로세스에서 30초 제한으로 실행하며, 파싱 전 SHA-256으로 저장 파일을 검증한다.
 
+## 구조화 정보 추출 (Gemini → notice_meta)
+
+```powershell
+.venv\Scripts\python -m alembic upgrade head                 # 0003(추출 필드) 적용
+.venv\Scripts\python -m backend.extractor.run --dry-run      # API 호출 없이 대상·예상 토큰·비용
+.venv\Scripts\python -m backend.extractor.run --live         # 실제 호출(분석 없음·오래된 분석만)
+.venv\Scripts\python -m backend.extractor.run --live --retry-failed   # failed 재시도
+.venv\Scripts\python -m backend.extractor.run --live --outdated       # 모델·프롬프트 버전이 바뀐 공지
+.venv\Scripts\python -m eval.extraction.evaluate             # 정답과 비교한 정확도(평가 전용)
+.venv\Scripts\python -m eval.extraction.synthetic --dry-run  # 합성 사례(주입·충돌·불완전·정보 없음)
+```
+
+- `.env`에 `GEMINI_API_KEY`가 필요하다(커밋 금지). 모델은 `GEMINI_MODEL`(기본 `gemini-3.5-flash-lite`).
+- 실제 API 호출은 `--live`를 줄 때만 한다. 실행 1회 요청 상한 `GEMINI_MAX_CALLS_PER_RUN`(기본 40),
+  단계 전체 상한 `GEMINI_CALL_BUDGET`(기본 100, `storage/llm_calls.jsonl` 기준).
+- 모델 출력은 원문 인용 검증을 통과한 값만 저장한다. 필드별 상태는 `notice_meta.field_status`
+  (`confirmed`·`partial`·`conflict`·`unknown`)에 기록된다.
+- 실제 API 테스트는 `RUN_LIVE_GEMINI=1`일 때만 실행된다(기본 테스트는 API를 호출하지 않음).
+
 ## 테스트
 
 ```powershell

@@ -50,8 +50,8 @@ def _columns(conn, table: str) -> set[str]:
         "SELECT column_name FROM information_schema.columns WHERE table_name = :t"), {"t": table})}
 
 
-def test_head_is_0002_and_step_roundtrip(migrated, test_db_name):
-    assert _head() == "0002"
+def test_parser_step_roundtrip(migrated, test_db_name):
+    assert _head() == "0003"
     with migrated.begin() as conn:
         assert_connected_test_db(conn, test_db_name)
         command.downgrade(alembic_config(conn), "0001")
@@ -75,3 +75,19 @@ def test_models_match_migrations(migrated):
     with migrated.connect() as conn:
         diff = compare_metadata(MigrationContext.configure(conn, opts={"compare_type": True}), Base.metadata)
     assert diff == [], diff
+
+
+def test_extraction_fields_step_roundtrip(migrated, test_db_name):
+    new_cols = {"summary", "apply_method", "conflicts", "field_status", "model", "prompt_version", "usage"}
+    with migrated.begin() as conn:
+        assert_connected_test_db(conn, test_db_name)
+        command.downgrade(alembic_config(conn), "0002")
+    with migrated.connect() as conn:
+        assert_connected_test_db(conn, test_db_name)
+        assert not (new_cols & _columns(conn, "notice_meta"))
+    with migrated.begin() as conn:
+        assert_connected_test_db(conn, test_db_name)
+        command.upgrade(alembic_config(conn), "head")
+    with migrated.connect() as conn:
+        assert new_cols <= _columns(conn, "notice_meta")
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0003"

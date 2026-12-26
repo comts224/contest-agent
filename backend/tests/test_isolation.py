@@ -86,3 +86,29 @@ def test_service_layers_do_not_import_collector_or_parser():
     for path in (BACKEND / "db").rglob("*.py"):
         src = path.read_text(encoding="utf-8")
         assert not re.search(r"^\s*(from|import)\s+backend\.(collector|parser)", src, re.M), path.name
+
+
+def test_extractor_never_references_truth_mock_data_or_collection_code():
+    """추출기는 DB의 공지·첨부 텍스트만 쓴다. 정답·가상 데이터 원본·수집기·파서를 참조하지 않는다."""
+    extractor = BACKEND / "extractor"
+    banned_imports = re.compile(r"^\s*(from|import)\s+(mock_site|eval|tools|backend\.collector|backend\.parser)"
+                                r"(\.|\s|$)", re.M)
+    files = list(extractor.rglob("*.py"))
+    assert files
+    for path in files:
+        src = path.read_text(encoding="utf-8")
+        assert not banned_imports.search(src), path.name
+        for t in ("notices.json", "mock_notices_truth", "mock_site/data", "eval/truth", "tools/mock_data",
+                  "persona_verdicts"):
+            assert t not in src, (path.name, t)
+
+
+def test_db_layer_does_not_import_extractor():
+    for path in (BACKEND / "db").rglob("*.py"):
+        assert not re.search(r"^\s*(from|import)\s+backend\.extractor", path.read_text(encoding="utf-8"), re.M)
+
+
+def test_env_example_has_no_real_gemini_key():
+    example = (ROOT / ".env.example").read_text(encoding="utf-8")
+    assert re.search(r"^GEMINI_API_KEY=\s*$", example, re.M)
+    assert not re.search(r"AIza[0-9A-Za-z_-]{10,}", example)

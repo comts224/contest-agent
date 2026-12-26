@@ -106,6 +106,18 @@ class Attachment(Base):
         CheckConstraint(f"sha256 IS NULL OR sha256 ~ '{SHA256_RE}'", name="sha256_format"),
         CheckConstraint("download_status <> 'ok' OR sha256 IS NOT NULL", name="ok_requires_sha256"),
         CheckConstraint("size_bytes IS NULL OR size_bytes >= 0", name="size_nonneg"),
+        # 파싱 결과 일관성(문서 파서 단계)
+        CheckConstraint("parse_status <> 'pending' OR (extracted_text IS NULL AND parse_error IS NULL "
+                        "AND parser_version IS NULL AND parsed_at IS NULL)", name="parse_pending_clean"),
+        CheckConstraint("parse_status = 'pending' OR (parser_version IS NOT NULL AND parsed_at IS NOT NULL)",
+                        name="parse_done_recorded"),
+        CheckConstraint("parse_status NOT IN ('ok', 'partial') OR extracted_text IS NOT NULL",
+                        name="parse_text_when_extracted"),
+        CheckConstraint("parse_status NOT IN ('failed', 'unsupported') OR extracted_text IS NULL",
+                        name="parse_no_text_when_failed"),
+        CheckConstraint("parse_status NOT IN ('partial', 'failed', 'unsupported') OR parse_error IS NOT NULL",
+                        name="parse_reason_required"),
+        CheckConstraint("parse_status <> 'ok' OR parse_error IS NULL", name="parse_ok_no_reason"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
@@ -118,9 +130,10 @@ class Attachment(Base):
     sha256: Mapped[str | None] = mapped_column(String(64))
     download_status: Mapped[str] = mapped_column(Text, nullable=False, server_default="pending")
     parse_status: Mapped[str] = mapped_column(Text, nullable=False, server_default="pending")
-    parse_error: Mapped[str | None] = mapped_column(Text)
-    extracted_text: Mapped[str | None] = mapped_column(Text)  # 개인정보 제거 후
+    parse_error: Mapped[str | None] = mapped_column(Text)  # 실패·불완전·미지원 사유
+    extracted_text: Mapped[str | None] = mapped_column(Text)  # 개인정보 제거 후. partial이면 불완전한 정보
     parsed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    parser_version: Mapped[str | None] = mapped_column(Text)  # 예: pdf:pypdf-7.4.2/r1, hwpx:r1
 
     notice: Mapped[Notice] = relationship(back_populates="attachments")
 

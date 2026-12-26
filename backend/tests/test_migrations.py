@@ -33,10 +33,41 @@ def test_downgrade_and_upgrade_roundtrip(migrated, test_db_name):
         command.upgrade(alembic_config(conn), "head")
     with migrated.connect() as conn:
         assert APP_TABLES <= _tables(conn)
-        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0001"
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == _head()
         assert conn.execute(text("SELECT count(*) FROM pg_extension WHERE extname='pg_trgm'")).scalar_one() == 1
         row = conn.execute(text("SELECT is_mock FROM sources WHERE code='mock_site'")).one()
         assert row.is_mock is True
+
+
+def _head() -> str:
+    from alembic.script import ScriptDirectory
+
+    return ScriptDirectory.from_config(alembic_config(None)).get_current_head()
+
+
+def _columns(conn, table: str) -> set[str]:
+    return {r[0] for r in conn.execute(text(
+        "SELECT column_name FROM information_schema.columns WHERE table_name = :t"), {"t": table})}
+
+
+def test_head_is_0002_and_step_roundtrip(migrated, test_db_name):
+    assert _head() == "0002"
+    with migrated.begin() as conn:
+        assert_connected_test_db(conn, test_db_name)
+        command.downgrade(alembic_config(conn), "0001")
+    with migrated.connect() as conn:
+        assert_connected_test_db(conn, test_db_name)
+        assert "parser_version" not in _columns(conn, "attachments")
+    with migrated.begin() as conn:
+        assert_connected_test_db(conn, test_db_name)
+        command.upgrade(alembic_config(conn), "head")
+    with migrated.connect() as conn:
+        assert "parser_version" in _columns(conn, "attachments")
+        names = {r[0] for r in conn.execute(text(
+            "SELECT conname FROM pg_constraint WHERE conrelid = 'attachments'::regclass AND contype = 'c'"))}
+        assert {"ck_attachments_parse_pending_clean", "ck_attachments_parse_done_recorded",
+                "ck_attachments_parse_text_when_extracted", "ck_attachments_parse_no_text_when_failed",
+                "ck_attachments_parse_reason_required", "ck_attachments_parse_ok_no_reason"} <= names
 
 
 def test_models_match_migrations(migrated):

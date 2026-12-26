@@ -56,3 +56,26 @@ def test_whitespace_only_change_is_ignored():
 def test_duplicate_attachment_key_rejected():
     with pytest.raises(ValueError):
         analysis_input(H, [A, dict(A)])
+
+
+def test_snapshot_v2_tracks_parse_status_and_text():
+    from backend.db.hashing import SNAPSHOT_VERSION, text_hash
+
+    assert SNAPSHOT_VERSION == 2
+    pending = dict(A, parse_status="pending", text_sha256=None)
+    parsed = dict(A, parse_status="ok", text_sha256=text_hash("본문"))
+    reparsed_same = dict(A, parse_status="ok", text_sha256=text_hash("본문"))
+    reparsed_diff = dict(A, parse_status="ok", text_sha256=text_hash("본문 수정"))
+    partial = dict(A, parse_status="partial", text_sha256=text_hash("본문"))
+    s = lambda a: analysis_input(H, [a])
+    assert diff_analysis_input(s(pending), s(parsed)) == ["attachment_parse_status_changed:a.pdf:pending->ok"]
+    assert diff_analysis_input(s(parsed), s(reparsed_same)) == []  # 파서 버전만 바뀌고 텍스트가 같으면 최신
+    assert diff_analysis_input(s(parsed), s(reparsed_diff)) == ["attachment_text_changed:a.pdf"]
+    assert diff_analysis_input(s(parsed), s(partial)) == ["attachment_parse_status_changed:a.pdf:ok->partial"]
+
+
+def test_v1_snapshot_is_reported_as_old_version():
+    old = {"version": 1, "notice_content_hash": H,
+           "attachments": [{"filename": "a.pdf", "source_url": A["source_url"], "download_status": "ok",
+                            "sha256": A["sha256"]}]}
+    assert "snapshot_version_changed" in diff_analysis_input(old, analysis_input(H, [A]))

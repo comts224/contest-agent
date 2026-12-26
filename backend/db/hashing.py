@@ -4,6 +4,8 @@
 - sha256_file: 첨부파일 내용의 SHA-256(이름·URL이 같아도 내용 변경 감지).
 - analysis_input: 분석에 들어간 입력의 스냅샷. 첨부는 (filename, source_url) 순으로 정렬해 순서를 고정하고
   다운로드 상태를 포함하므로, 내용 변경·다운로드 실패·첨부 추가/삭제가 모두 해시를 바꾼다.
+  버전 2부터 파싱 상태와 추출 텍스트의 해시도 포함한다. 다시 파싱해 텍스트가 실제로 바뀌었을 때만
+  오래된 분석이 되고, 파서 버전만 올라가고 텍스트가 같으면 그대로 최신이다.
 - diff_analysis_input: 두 스냅샷의 차이를 사유별로 알려준다.
 """
 
@@ -14,7 +16,7 @@ import json
 from pathlib import Path
 from typing import Any, Iterable
 
-SNAPSHOT_VERSION = 1
+SNAPSHOT_VERSION = 2
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -35,13 +37,21 @@ def notice_content_hash(title: str, body_html: str) -> str:
     return sha256_bytes(norm.strip().encode("utf-8"))
 
 
-def attachment_entry(filename: str, source_url: str, download_status: str, sha256: str | None) -> dict[str, Any]:
+def text_hash(text: str | None) -> str | None:
+    return sha256_bytes(text.encode("utf-8")) if text is not None else None
+
+
+def attachment_entry(filename: str, source_url: str, download_status: str, sha256: str | None,
+                     parse_status: str = "pending", text_sha256: str | None = None) -> dict[str, Any]:
+    ok = download_status == "ok"
     return {"filename": filename, "source_url": source_url, "download_status": download_status,
-            "sha256": sha256 if download_status == "ok" else None}
+            "sha256": sha256 if ok else None, "parse_status": parse_status if ok else "pending",
+            "text_sha256": text_sha256 if ok else None}
 
 
 def analysis_input(notice_content_hash_: str, attachments: Iterable[dict[str, Any]]) -> dict[str, Any]:
-    items = sorted((attachment_entry(a["filename"], a["source_url"], a["download_status"], a.get("sha256"))
+    items = sorted((attachment_entry(a["filename"], a["source_url"], a["download_status"], a.get("sha256"),
+                                     a.get("parse_status", "pending"), a.get("text_sha256"))
                     for a in attachments), key=lambda a: (a["filename"], a["source_url"]))
     keys = [(a["filename"], a["source_url"]) for a in items]
     if len(keys) != len(set(keys)):
@@ -57,7 +67,8 @@ def analysis_input_hash(snapshot: dict[str, Any]) -> str:
 def diff_analysis_input(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
     """빈 목록이면 동일(최신). 사유 예: notice_changed, attachment_added:파일명,
     attachment_removed:파일명, attachment_content_changed:파일명,
-    attachment_download_status_changed:파일명:ok->failed"""
+    attachment_download_status_changed:파일명:ok->failed,
+    attachment_parse_status_changed:파일명:pending->ok, attachment_text_changed:파일명"""
     reasons: list[str] = []
     if old.get("version") != new.get("version"):
         reasons.append("snapshot_version_changed")
@@ -75,4 +86,8 @@ def diff_analysis_input(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
             reasons.append(f"attachment_download_status_changed:{key[0]}:{a['download_status']}->{b['download_status']}")
         elif a["sha256"] != b["sha256"]:
             reasons.append(f"attachment_content_changed:{key[0]}")
+        elif a.get("parse_status") != b.get("parse_status"):
+            reasons.append(f"attachment_parse_status_changed:{key[0]}:{a.get('parse_status')}->{b.get('parse_status')}")
+        elif a.get("text_sha256") != b.get("text_sha256"):
+            reasons.append(f"attachment_text_changed:{key[0]}")
     return reasons

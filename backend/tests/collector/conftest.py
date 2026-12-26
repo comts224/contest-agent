@@ -22,7 +22,6 @@ from pathlib import Path
 import httpx
 import pytest
 import uvicorn
-from sqlalchemy.orm import Session
 
 from backend.collector.http import FetchLimits
 from backend.collector.pipeline import run_collection
@@ -30,7 +29,6 @@ from backend.collector.sources import build_source
 from backend.collector.storage import AttachmentStore
 from backend.config import CollectorSettings
 from backend.db.repository import KST
-from backend.tests.db_guard import assert_connected_test_db
 
 ROOT = Path(__file__).resolve().parents[3]
 MOCK_DATA = ROOT / "mock_site" / "data"
@@ -115,22 +113,6 @@ class FaultTransport(httpx.BaseTransport):
             headers = {k: v for k, v in resp.headers.items() if k.lower() not in ("content-length", "content-encoding")}
             return httpx.Response(resp.status_code, headers=headers, content=body.encode("utf-8"), request=request)
         return resp
-
-
-@pytest.fixture
-def session_factory(migrated, test_db_name):
-    conn = migrated.connect()
-    outer = conn.begin()
-    assert_connected_test_db(conn, test_db_name)
-
-    def factory():
-        return Session(bind=conn, join_transaction_mode="create_savepoint", expire_on_commit=False)
-
-    try:
-        yield factory
-    finally:
-        outer.rollback()
-        conn.close()
 
 
 @pytest.fixture

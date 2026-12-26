@@ -67,3 +67,22 @@ def test_collector_settings_separate_fetch_and_public_urls(monkeypatch):
     s = collector_settings()
     assert s.mock_site_fetch_base == "http://mock_site:8100" and s.mock_site_public_base == "http://localhost:8100"
     assert s.storage_dir.is_absolute() and s.storage_dir.name == "storage"
+
+
+def test_parser_never_references_truth_or_mock_data():
+    parser = BACKEND / "parser"
+    banned_imports = re.compile(r"^\s*(from|import)\s+(mock_site|eval|tools)(\.|\s|$)", re.M)
+    files = list(parser.rglob("*.py"))
+    assert files
+    for path in files:
+        src = path.read_text(encoding="utf-8")
+        assert not banned_imports.search(src), path.name
+        for t in ("notices.json", "mock_notices_truth", "mock_site/data", "eval/truth", "tools/mock_data"):
+            assert t not in src, (path.name, t)
+
+
+def test_service_layers_do_not_import_collector_or_parser():
+    """서비스 계층은 DB만 쓴다: db 패키지는 수집기·파서를 import하지 않는다."""
+    for path in (BACKEND / "db").rglob("*.py"):
+        src = path.read_text(encoding="utf-8")
+        assert not re.search(r"^\s*(from|import)\s+backend\.(collector|parser)", src, re.M), path.name

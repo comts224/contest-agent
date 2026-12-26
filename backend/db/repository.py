@@ -84,6 +84,7 @@ def upsert_attachment(s: Session, *, notice_id: int, filename: str, file_type: s
     a.sha256, a.size_bytes, a.storage_path = sha256, size_bytes, storage_path
     if changed:
         a.parse_status, a.parse_error, a.extracted_text, a.parsed_at = "pending", None, None, None
+        a.parser_version = None
     s.flush()
     return UpsertResult(a.id, "changed" if changed else "unchanged")
 
@@ -95,7 +96,8 @@ def current_analysis_input(s: Session, notice_id: int) -> dict[str, Any]:
     atts = s.execute(select(Attachment).where(Attachment.notice_id == notice_id)).scalars()
     return hashing.analysis_input(n.content_hash, [
         {"filename": a.filename, "source_url": a.source_url, "download_status": a.download_status,
-         "sha256": a.sha256} for a in atts])
+         "sha256": a.sha256, "parse_status": a.parse_status, "text_sha256": hashing.text_hash(a.extracted_text)}
+        for a in atts])
 
 
 def meta_staleness(s: Session, notice_id: int) -> list[str]:

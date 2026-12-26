@@ -72,6 +72,20 @@ docker compose up -d postgres mock_site      # 또는 uvicorn으로 가상 서�
 - 주소 설정: `MOCK_SITE_FETCH_BASE`(수집기가 요청할 내부 주소, Docker 안에서는 `http://mock_site:8100`),
   `MOCK_SITE_PUBLIC_BASE`(DB에 저장할 원본 링크, 기본 `http://localhost:8100`).
 
+## 문서 파서 (첨부 PDF·HWPX → 텍스트)
+
+```powershell
+.venv\Scripts\python -m alembic upgrade head     # 0002(parser_version) 적용
+.venv\Scripts\python -m backend.parser.run       # pending만 파싱
+.venv\Scripts\python -m backend.parser.run --retry-failed --retry-partial   # 실패·불완전 재시도
+.venv\Scripts\python -m backend.parser.run --outdated    # 파서 버전이 바뀐 첨부 재파싱
+.venv\Scripts\python -m backend.parser.run --all         # 전체 재파싱
+```
+
+- 상태: `ok`(정상) / `partial`(불완전, 텍스트는 저장하되 불완전 표시) / `failed` / `unsupported`(HWP 등).
+- 사유는 `attachments.parse_error`, 파서 버전은 `parser_version`에 기록된다.
+- 파일마다 별도 프로세스에서 30초 제한으로 실행하며, 파싱 전 SHA-256으로 저장 파일을 검증한다.
+
 ## 테스트
 
 ```powershell

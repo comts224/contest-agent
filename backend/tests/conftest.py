@@ -98,3 +98,20 @@ def db(migrated, test_db_name):
         s.close()
         outer.rollback()
         conn.close()
+
+
+@pytest.fixture
+def session_factory(migrated, test_db_name):
+    """공지·첨부 단위로 커밋하는 코드(수집기·파서)용. 커밋은 SAVEPOINT 커밋이 되고 테스트 후 모두 되돌린다."""
+    conn = migrated.connect()
+    outer = conn.begin()
+    assert_connected_test_db(conn, test_db_name)
+
+    def factory():
+        return Session(bind=conn, join_transaction_mode="create_savepoint", expire_on_commit=False)
+
+    try:
+        yield factory
+    finally:
+        outer.rollback()
+        conn.close()

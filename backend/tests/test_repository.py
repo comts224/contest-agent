@@ -56,13 +56,15 @@ def test_upsert_notice_created_unchanged_changed(db):
 def test_attachment_content_change_detected_and_parse_reset(db):
     nid = _notice(db).id
     aid = _att(db, nid, content=b"v1").id
-    db.execute(text("UPDATE attachments SET parse_status='ok', extracted_text='x' WHERE id=:i"), {"i": aid})
+    db.execute(text("UPDATE attachments SET parse_status='ok', extracted_text='x', parser_version='pdf:test/r1', "
+                    "parsed_at=now() WHERE id=:i"), {"i": aid})
     assert _att(db, nid, content=b"v1").outcome == "unchanged"
     r = _att(db, nid, content=b"v2")
     assert r.outcome == "changed" and r.id == aid
     a = db.get(Attachment, aid)
     db.refresh(a)
     assert a.sha256 == sha256_bytes(b"v2") and a.parse_status == "pending" and a.extracted_text is None
+    assert a.parser_version is None and a.parsed_at is None
 
 
 # ───────── 오래된 분석 판단 ─────────

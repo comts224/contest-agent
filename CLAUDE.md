@@ -67,6 +67,21 @@
 - 최근 목록에서 사라졌다는 이유만으로 공지를 삭제·비활성화하지 않는다.
 - 변경 이력 저장은 초기 버전에서 하지 않는다.
 
+## 문서 파서 규칙
+
+- 파서(`backend/parser`)는 수집기와 독립 실행한다. 다운로드가 성공한 첨부만 대상으로 한다.
+  기본 실행은 `parse_status='pending'`만, `--retry-failed`·`--retry-partial`·`--outdated`·`--all`은 명시적으로만.
+- PDF는 pypdf(BSD), HWPX는 zipfile + defusedxml(DTD·엔티티·외부 참조 금지)로 읽는다. HWP·기타 형식은 `unsupported`.
+- 손상 판정은 라이브러리 복구 결과를 믿지 않고 직접 한다(%%EOF·startxref 누락, strict 읽기 실패, 복구 경고, 페이지 오류).
+  손상 징후가 있고 텍스트 일부가 나오면 `partial`, 전혀 없으면 `failed`. 손상 징후 없이 텍스트가 없으면 `failed: no_text_layer`(OCR 미지원).
+  `partial` 텍스트는 불완전한 정보다. 이후 Agent는 불완전한 정보만으로 지원 자격·필요 서류를 확정하지 않는다.
+- 파싱 전 저장 파일의 SHA-256을 DB 값과 비교하고, 다르면 파싱하지 않는다(`integrity_mismatch`). 저장소 밖 경로는 거부한다.
+- 파일마다 별도 프로세스에서 30초 제한으로 파싱한다. 제한값: 파일 20MB, PDF 200쪽, HWPX 항목 200개·항목 20MB·
+  전체 100MB·압축률 100배, 텍스트 100만 자.
+- 추출 텍스트는 개인정보를 제거한 뒤 `attachments.extracted_text`에 저장하고, 사유는 `parse_error`, 버전은 `parser_version`에 남긴다.
+  표는 `[표]` 줄 다음에 행마다 칸을 ` | `로 잇는다. 문서 안 매크로·스크립트·JavaScript는 읽지도 실행하지도 않는다.
+- 분석 입력 스냅샷(버전 2)은 첨부의 파싱 상태와 추출 텍스트 해시를 포함한다. 다시 파싱해 텍스트가 바뀔 때만 분석이 오래된 것이 된다.
+
 ## 데이터 규칙 (반드시 지킬 것)
 
 - **실제 전북대 홈페이지는 학교 허락 전까지 자동 수집하지 않는다.**
@@ -91,7 +106,7 @@
 - `tools/mock_data/` — 가상 공지 작성 원본, 데이터·첨부파일 생성 스크립트
 - `eval/` — 평가용 정답 데이터와 그 검증 테스트
 - `backend/` — 서비스 백엔드. 현재 `config.py`(환경 설정), `db/`(모델·세션·해시·저장 헬퍼·마이그레이션),
-  `collector/`(수집 계층: 공통 인터페이스·안전한 HTTP·정제·첨부 저장·실행)
+  `collector/`(수집 계층: 공통 인터페이스·안전한 HTTP·정제·첨부 저장·실행), `parser/`(첨부 텍스트 추출)
 - Docker Compose 프로젝트 이름은 `contest-agent`로 고정한다(다른 프로젝트와 리소스 분리).
 
 ## 자주 쓰는 명령
@@ -103,5 +118,6 @@
 docker compose up -d postgres                            # DB 실행
 .venv\Scripts\python -m alembic upgrade head            # 개발 DB에 마이그레이션 적용
 .venv\Scripts\python -m backend.collector.run --source mock_site   # 가상 서버 수집(서버 8100 실행 필요)
+.venv\Scripts\python -m backend.parser.run                      # 첨부 텍스트 추출(pending만)
 .venv\Scripts\python -m uvicorn mock_site.app:app --port 8100 --reload
 ```

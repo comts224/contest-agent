@@ -112,3 +112,44 @@ def test_env_example_has_no_real_gemini_key():
     example = (ROOT / ".env.example").read_text(encoding="utf-8")
     assert re.search(r"^GEMINI_API_KEY=\s*$", example, re.M)
     assert not re.search(r"AIza[0-9A-Za-z_-]{10,}", example)
+
+
+def test_agent_uses_only_db_and_llm_layers():
+    """Agent(서비스 계층)는 DB·공용 LLM 계층만 쓴다. 수집기·파서·추출기·정답·가상 원본을 참조하지 않는다."""
+    agent = BACKEND / "agent"
+    banned_imports = re.compile(r"^\s*(from|import)\s+(mock_site|eval|tools|backend\.collector|backend\.parser|"
+                                r"backend\.extractor)(\.|\s|$)", re.M)
+    files = list(agent.rglob("*.py"))
+    assert files
+    for path in files:
+        src = path.read_text(encoding="utf-8")
+        assert not banned_imports.search(src), path.name
+        for t in ("notices.json", "mock_notices_truth", "mock_site/data", "eval/truth", "tools/mock_data",
+                  "persona_verdicts"):
+            assert t not in src, (path.name, t)
+
+
+def test_agent_has_no_write_or_raw_sql():
+    """Agent 코드에는 쓰기·임의 SQL이 없다(DB 수준에서도 읽기 전용 트랜잭션으로 막는다)."""
+    banned = re.compile(r"(?<![.\w])(insert|update|delete)\s*\(|\b(session|db|s)\.(add|add_all|delete|merge|commit|flush)\(|"
+                        r"\btext\s*\(|\.execute\(\s*[\"']|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|"
+                        r"DROP\s+|ALTER\s+|TRUNCATE", re.I)
+    for path in (BACKEND / "agent").rglob("*.py"):
+        for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            code = line.split("#", 1)[0]
+            assert not banned.search(code), (path.name, i, line)
+
+
+def test_agent_tools_have_no_submit_or_send_capability():
+    from backend.agent.controller import ALL_DECLARATIONS
+
+    names = {d["name"] for d in ALL_DECLARATIONS}
+    assert names == {"search_notices", "get_notice_detail", "check_eligibility", "set_user_profile", "final_answer"}
+    for d in ALL_DECLARATIONS:
+        assert not re.search(r"submit|apply_for|send|email|sql|query_db", d["name"], re.I)
+
+
+def test_llm_client_disables_sdk_auto_function_calling_and_retry():
+    src = (BACKEND / "llm" / "client.py").read_text(encoding="utf-8")
+    assert src.count("AutomaticFunctionCallingConfig(disable=True)") >= 2
+    assert "HttpRetryOptions(attempts=1)" in src

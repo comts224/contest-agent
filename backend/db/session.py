@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from backend import config
@@ -46,4 +46,18 @@ def session_scope() -> Iterator[Session]:
         s.rollback()
         raise
     finally:
+        s.close()
+
+
+@contextmanager
+def readonly_session(engine: Engine | None = None) -> Iterator[Session]:
+    """읽기 전용 세션: 트랜잭션 시작 직후 SET TRANSACTION READ ONLY를 걸어 PostgreSQL이 모든 쓰기를 거부한다.
+    끝나면 항상 rollback한다(서비스 계층·Agent용)."""
+    eng = engine or get_engine()
+    s = Session(bind=eng)
+    try:
+        s.execute(text("SET TRANSACTION READ ONLY"))
+        yield s
+    finally:
+        s.rollback()
         s.close()

@@ -108,6 +108,32 @@
   분석에 실패하면 기존 정상·부분 결과를 덮어쓰지 않는다.
 - 정확도 평가(`eval/extraction`)만 정답 데이터를 읽는다. 합성 평가 사례는 평가 폴더에만 둔다.
 
+## AI Agent 규칙
+
+- Agent(`backend/agent`)는 서비스 계층이다. DB(읽기 전용 트랜잭션)와 공용 LLM 계층(`backend/llm`)만 쓰고
+  수집기·파서·추출기·정답 데이터를 import하지 않는다. 임의 SQL 도구·쓰기 코드는 두지 않는다(정적 테스트로 검사).
+- 도구는 4개: `search_notices`·`get_notice_detail`·`check_eligibility`·`set_user_profile`(+ 종료용 `final_answer`).
+  대리 신청·제출·이메일 발송 기능은 만들지 않는다.
+- Gemini는 질문 이해·도구 선택·추가 탐색·답변 문장을 맡는다. 지원 가능 여부(규칙 엔진)와 모집 상태는 코드가 판정하고,
+  기간·제출 서류·판정·원문 링크는 코드가 도구 결과로 카드에 채운다. LLM 문장은 엔진 판정을 뒤집지 못한다
+  (판정을 단정하는 문장·도구 결과에 없는 숫자는 지움. 숫자 검사는 보조 수단).
+- 지원 판정은 eligible·ineligible·unknown. 조건 분류(kind)가 아니라 원문 항목을 해석하고, 해석 못 한 조건은 unknown으로 남긴다.
+  사용자가 주지 않은 정보는 추측하지 않는다(학년으로 졸업 시기 추정 금지, 본교 소속 가정 금지). 전공 무관은 제한 없음,
+  학과군 표(가상 데이터용)에 없는 학과는 unknown, 우대 조건은 판정 제외.
+  개인 지원 자격과 팀 구성 요건을 구분해 표시하고, 팀 구성이 필수인데 확인하지 못했으면 최종 판정은 unknown(개인 자격 불충족이면 ineligible).
+  같은 종류 대상(재학생 및 졸업생)은 합집합, 다른 조건은 AND, 다른 조건이 '또는'으로 이어지면 unknown.
+  오래되거나 불완전한 분석(첨부 실패·부분·충돌)으로는 가능·불가를 단정하지 않는다.
+- 사용자 조건은 세션 메모리에만 둔다(회원가입·로그인·DB 저장 없음). `set_user_profile` 값은 사용자 발화에 근거가 있을 때만 받는다.
+- 기본 검색은 모집 중·상시·기간 미확인 공지. 마감·예정은 요청 시에만. 판단 불가 공지는 빼지 않고 표시한다.
+  'N월에 신청 가능'(신청 기간 겹침 `open_from/to`)과 'N월 마감'(`deadline_from/to`)을 구분한다. 기간 조건만 있으면 상태 필터 대신 기간·기준 시각으로 거르고,
+  범위 전체가 과거일 때만 마감 공지를 포함한다. 추천은 최대 10개, 전체 건수·표시 건수 안내는 코드가 만든다.
+  결과 0건 검색 뒤 재검색은 질문당 1번(사용자가 말한 조건은 유지).
+- 기준 시각 `SERVICE_CLOCK=real|demo`(demo 기본 2026-12-28 12:00, Asia/Seoul). 모든 결과에 기준 시각·시연 여부·가상 데이터 표시.
+- 안전장치: 질문당 LLM 6회·도구 8회·60초, LLM 요청당 30초, 같은 호출 재실행 금지, SDK 자동 함수 실행·자동 재시도 끔.
+  API 상한은 Agent 단계 따로 `AGENT_CALL_BUDGET`(80)·실행 1회 40(재시도·연결 확인 포함, `storage/agent_calls.jsonl`).
+- trace에는 실제 실행 기록(도구명·검증된 입력·결과 요약·소요 시간)만 남긴다. 사용자 조건 값·모델 내부 추론은 넣지 않는다.
+- 실제 API 호출은 `--live`로만. 평가 질의(`eval/agent`)는 정답·기대값을 평가 폴더에서만 쓴다.
+
 ## 데이터 규칙 (반드시 지킬 것)
 
 - **실제 전북대 홈페이지는 학교 허락 전까지 자동 수집하지 않는다.**
@@ -130,9 +156,10 @@
 
 - `mock_site/` — 가상 공지 서버 (독립 실행, 포트 8100)
 - `tools/mock_data/` — 가상 공지 작성 원본, 데이터·첨부파일 생성 스크립트
-- `eval/` — 평가용 정답 데이터와 그 검증 테스트, 추출 정확도 평가(`eval/extraction`)
+- `eval/` — 평가용 정답 데이터와 그 검증 테스트, 추출 정확도 평가(`eval/extraction`), Agent 평가(`eval/agent`)
 - `backend/` — 서비스 백엔드. 현재 `config.py`(환경 설정), `db/`(모델·세션·해시·저장 헬퍼·마이그레이션),
-  `collector/`(수집 계층: 공통 인터페이스·안전한 HTTP·정제·첨부 저장·실행), `parser/`(첨부 텍스트 추출), `extractor/`(Gemini 구조화 추출)
+  `collector/`(수집 계층: 공통 인터페이스·안전한 HTTP·정제·첨부 저장·실행), `parser/`(첨부 텍스트 추출), `extractor/`(Gemini 구조화 추출),
+  `llm/`(공용 Gemini 클라이언트), `agent/`(AI Agent: 도구·규칙 엔진·Controller)
 - Docker Compose 프로젝트 이름은 `contest-agent`로 고정한다(다른 프로젝트와 리소스 분리).
 
 ## 자주 쓰는 명령
@@ -146,5 +173,7 @@ docker compose up -d postgres                            # DB 실행
 .venv\Scripts\python -m backend.collector.run --source mock_site   # 가상 서버 수집(서버 8100 실행 필요)
 .venv\Scripts\python -m backend.parser.run                      # 첨부 텍스트 추출(pending만)
 .venv\Scripts\python -m backend.extractor.run --dry-run   # 구조화 추출 대상·예상 비용(실제 호출은 --live)
+.venv\Scripts\python -m backend.agent.run --dry-run       # Agent 설정·호출 상한(실제 호출은 --live -m "질문")
+.venv\Scripts\python -m eval.agent.eligibility_eval       # 지원 판정 엔진 vs 정답(API 호출 없음)
 .venv\Scripts\python -m uvicorn mock_site.app:app --port 8100 --reload
 ```

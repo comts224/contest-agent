@@ -1,0 +1,321 @@
+"""Agent Controller: Gemini Function Calling 반복 실행.
+
+흐름: 사용자 질문 → Gemini(도구 명세) → 함수 호출 요청 → 입력 검증 → 중복 확인 → 도구 실행(읽기 전용 DB)
+→ 결과 전달 → (반복) → final_answer → 근거 검증 → 카드 구성.
+
+안전장치: 질문당 LLM 호출·도구 호출 상한, 질문당 시간 제한(재시도도 기한 안에서만), 같은 호출 재실행 금지,
+API 호출 상한(CallBudget, 재시작해도 유지), SDK 자동 함수 실행·자동 재시도 끔(GeminiClient).
+비정상 종료(한도·시간·API 오류) 때는 이번 질문의 대화 기록을 세션에 남기지 않는다.
+trace에는 실제 실행 기록(도구명·검증된 입력·결과 요약·소요 시간)만 남긴다. 사용자 조건 값과 모델 문장·내부 추론은 남기지 않는다.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import time as _time
+import uuid
+from collections.abc import Callable
+from contextlib import AbstractContextManager
+from dataclasses import dataclass, field
+from typing import Any
+
+from pydantic import ValidationError
+from sqlalchemy.orm import Session
+
+from backend.agent.answer import FinalAnswer, _digits, build_card, sanitize
+from backend.agent.clock import ReferenceClock
+from backend.agent.profile import UserProfile
+from backend.agent.prompts import FINAL_DECLARATION, PROMPT_VERSION, build_system, wrap_tool_result
+from backend.agent.tools import TOOL_DECLARATIONS, ToolContext, load_views, resolve, run_tool
+from backend.llm.client import LLMError
+
+HISTORY_TURNS = 4
+ALL_DECLARATIONS = TOOL_DECLARATIONS + [FINAL_DECLARATION]
+
+
+@dataclass
+class AgentSession:
+    """세션 메모리(서버 메모리에만 둔다. DB·파일에 저장하지 않음)."""
+
+    id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    profile: UserProfile = field(default_factory=UserProfile)
+    turns: list[list[dict[str, Any]]] = field(default_factory=list)
+    user_texts: list[str] = field(default_factory=list)
+    seen: set[str] = field(default_factory=set)
+
+    def history(self) -> list[dict[str, Any]]:
+        return [h for t in self.turns[-HISTORY_TURNS:] for h in t]
+
+
+@dataclass
+class AgentResult:
+    status: str  # ok | limit | timeout | llm_error
+    message: str
+    cards: list[dict[str, Any]]
+    follow_up_questions: list[str]
+    reference: dict[str, Any]
+    trace: list[dict[str, Any]]
+    usage: dict[str, int]
+    grounding: dict[str, Any]
+    profile_fields: list[str]
+    model: str | None = None
+    prompt_version: str = PROMPT_VERSION
+    coverage: dict[str, Any] | None = None  # 마지막 검색의 전체 건수와 실제 표시 건수(코드가 구성)
+
+    def to_dict(self) -> dict[str, Any]:
+        return self.__dict__.copy()
+
+
+@dataclass
+class AgentConfig:
+    enabled_sources: list[str]
+    clock: ReferenceClock
+    school_names: tuple[str, ...]
+    max_llm_calls: int = 6
+    max_tool_calls: int = 8
+    turn_timeout: float = 60.0
+
+
+MAX_ZERO_RESULT_SEARCHES = 2  # 결과 0건 검색 1번 + 조건 완화 재검색 1번
+_COMPLETE_CLAIM = re.compile(r"모두|전부|전체|빠짐없이|모든")
+
+
+def _zero_searches(trace: list[dict[str, Any]]) -> int:
+    return sum(1 for t in trace if t.get("name") == "search_notices" and t.get("status") == "ok"
+               and t.get("summary", {}).get("total_matched") == 0)
+
+
+def _last_search(trace: list[dict[str, Any]]) -> dict[str, Any] | None:
+    for t in reversed(trace):
+        if t.get("name") == "search_notices" and t.get("status") == "ok" and "total_matched" in t.get("summary", {}):
+            return t["summary"]
+    return None
+
+
+FALLBACK = {
+    "limit": "요청을 처리하는 중 호출 한도에 도달해 답변을 마치지 못했습니다. 질문을 조금 더 구체적으로 다시 해 주세요.",
+    "timeout": "요청 처리 시간이 제한(60초)을 넘어 중단했습니다. 잠시 후 다시 시도해 주세요.",
+    "llm_error": "AI 응답을 받지 못해 답변을 만들 수 없습니다. 확인되지 않은 정보는 제공하지 않습니다.",
+}
+
+
+def _summary(name: str, result: dict[str, Any]) -> dict[str, Any]:
+    if "error" in result:
+        return {"error": result["error"]}
+    if result.get("duplicate"):
+        return {"duplicate": True}
+    if name == "search_notices":
+        return {"total_matched": result["total_matched"], "returned": result["returned"],
+                "notice_ids": [r["notice_id"] for r in result["results"]]}
+    if name == "get_notice_detail":
+        return {"notice_id": result["notice_id"], "analysis_state": result["analysis_state"],
+                "status": result["period"]["status"]}
+    if name == "check_eligibility":
+        return {"notice_id": result["notice_id"], "verdict": result["verdict"], "reliable": result["reliable"]}
+    if name == "set_user_profile":
+        return {"saved_fields": result["saved_fields"], "rejected_fields": sorted(result["rejected"])}
+    return {}
+
+
+def _ids_in(result: dict[str, Any]) -> set[str]:
+    ids = set()
+    if isinstance(result.get("notice_id"), str):
+        ids.add(result["notice_id"])
+    for r in result.get("results", []) or []:
+        ids.add(r["notice_id"])
+    return ids
+
+
+class Agent:
+    def __init__(self, client: Any, session_provider: Callable[[], AbstractContextManager[Session]],
+                 config: AgentConfig, monotonic: Callable[[], float] = _time.monotonic):
+        self.client = client
+        self.session_provider = session_provider
+        self.config = config
+        self.mono = monotonic
+
+    def run(self, sess: AgentSession, message: str, profile_form: dict[str, Any] | None = None) -> AgentResult:
+        cfg = self.config
+        t0 = self.mono()
+        deadline = t0 + cfg.turn_timeout
+        if profile_form:  # 화면 입력값: 사용자가 직접 입력한 값
+            sess.profile = sess.profile.merged(UserProfile.model_validate(profile_form))
+        sess.user_texts.append(message)
+        turn: list[dict[str, Any]] = [{"role": "user", "text": message}]
+        trace: list[dict[str, Any]] = []
+        usage = {"llm_calls": 0, "tool_calls": 0, "input_tokens": 0, "output_tokens": 0}
+        corpus = [message, json.dumps(cfg.clock.describe(), ensure_ascii=False)]
+        seen_calls: dict[str, dict[str, Any]] = {}
+        final: FinalAnswer | None = None
+        status = "limit"
+        model_name = getattr(self.client, "model", None)
+
+        with self.session_provider() as db:
+            ctx = ToolContext(session=db, enabled_sources=cfg.enabled_sources, clock=cfg.clock,
+                              school_names=cfg.school_names, profile=sess.profile, user_texts=sess.user_texts)
+            mock = any(v.is_mock for v in load_views(db, cfg.enabled_sources))
+            while usage["llm_calls"] < cfg.max_llm_calls:
+                if self.mono() >= deadline:
+                    status = "timeout"
+                    break
+                force_final = (usage["llm_calls"] == cfg.max_llm_calls - 1 or usage["tool_calls"] >= cfg.max_tool_calls
+                               or any(t.get("summary", {}).get("error") == "search_retry_limit" for t in trace))
+                system = build_system(school=cfg.school_names[0], clock_label=cfg.clock.describe()["label"],
+                                      mock=mock, profile_fields=ctx.profile.provided())
+                started = self.mono()
+                try:
+                    resp = self.client.chat(system, sess.history() + turn, ALL_DECLARATIONS,
+                                            allowed=["final_answer"] if force_final else None, deadline=deadline)
+                except LLMError as e:
+                    usage["llm_calls"] += 1
+                    trace.append({"step": len(trace) + 1, "type": "llm", "status": f"error:{e.kind}",
+                                  "duration_ms": int((self.mono() - started) * 1000)})
+                    status = "timeout" if "deadline" in str(e) else "llm_error"
+                    break
+                usage["llm_calls"] += 1
+                usage["input_tokens"] += resp.input_tokens
+                usage["output_tokens"] += resp.output_tokens
+                trace.append({"step": len(trace) + 1, "type": "llm", "status": "ok", "finish_reason": resp.finish_reason,
+                              "requested": [c.name for c in resp.calls], "forced_final": force_final,
+                              "input_tokens": resp.input_tokens, "output_tokens": resp.output_tokens,
+                              "duration_ms": int((self.mono() - started) * 1000)})
+                turn.append({"role": "model", "raw": resp.raw, "text": resp.text,
+                             "calls": [{"name": c.name, "args": c.args, "id": c.id} for c in resp.calls]})
+                if not resp.calls:  # 함수 호출 없이 글만 낸 경우: 근거 검증 후 안내 문장으로만 쓴다
+                    final = FinalAnswer(message=(resp.text or "")[:2000])
+                    status = "ok"
+                    break
+                results = []
+                for c in resp.calls:
+                    if c.name == "final_answer":
+                        try:
+                            final = FinalAnswer.model_validate(c.args or {})
+                        except ValidationError:
+                            results.append({"id": c.id, "name": c.name, "response": wrap_tool_result(
+                                {"error": "invalid_final_answer", "message": "message(문자열)가 필요함"})})
+                            continue
+                        results.append({"id": c.id, "name": c.name, "response": {"ok": True}})
+                        continue
+                    if final is not None:
+                        results.append({"id": c.id, "name": c.name,
+                                        "response": wrap_tool_result({"error": "ignored_after_final"})})
+                        continue
+                    results.append(self._tool(ctx, c, usage, seen_calls, corpus, trace, sess, deadline))
+                turn.append({"role": "tool", "results": results})
+                if final is not None:
+                    status = "ok"
+                    break
+            sess.profile = ctx.profile
+
+            if final is None:
+                # 비정상 종료: 이번 질문의 대화 기록은 남기지 않는다(다음 요청의 형식 오류 방지)
+                trace.append({"step": len(trace) + 1, "type": "final", "status": status})
+                return AgentResult(status=status, message=FALLBACK[status], cards=[], follow_up_questions=[],
+                                   reference=cfg.clock.describe(), trace=trace, usage=usage,
+                                   grounding={"dropped_notice_ids": [], "removed_sentences": []},
+                                   profile_fields=sess.profile.provided(), model=model_name)
+            sess.turns.append(turn)
+            return self._finish(ctx, sess, final, corpus, trace, usage, model_name)
+
+    def _tool(self, ctx: ToolContext, c: Any, usage: dict[str, int], seen_calls: dict[str, dict[str, Any]],
+              corpus: list[str], trace: list[dict[str, Any]], sess: AgentSession, deadline: float) -> dict[str, Any]:
+        cfg = self.config
+        started = self.mono()
+        key = c.name + ":" + json.dumps(c.args or {}, ensure_ascii=False, sort_keys=True)
+        entry: dict[str, Any] = {"step": len(trace) + 1, "type": "tool", "name": c.name}
+        if self.mono() >= deadline:
+            result, clean = {"error": "turn_timeout"}, None
+        elif usage["tool_calls"] >= cfg.max_tool_calls:
+            result, clean = {"error": "tool_call_limit", "message": "도구 호출 한도 도달. final_answer로 답하세요."}, None
+        elif c.name == "search_notices" and _zero_searches(trace) >= MAX_ZERO_RESULT_SEARCHES:
+            usage["tool_calls"] += 1
+            result, clean = {"error": "search_retry_limit",
+                             "message": "결과 0건 검색 뒤 재검색 1회를 이미 사용함. 결과 없음으로 final_answer를 내라."}, None
+        elif key in seen_calls and c.name != "set_user_profile":
+            usage["tool_calls"] += 1
+            result, clean = {"duplicate": True, "message": "같은 입력으로 이미 호출함. 이전 결과를 사용하세요.",
+                             "previous": seen_calls[key]}, None
+        else:
+            usage["tool_calls"] += 1
+            try:
+                result, clean = run_tool(ctx, c.name, c.args or {})
+            except Exception as e:  # noqa: BLE001 - 도구 오류는 오류 결과로 돌려준다
+                result, clean = {"error": "tool_failed", "message": type(e).__name__}, None
+            if "error" not in result:
+                seen_calls[key] = result
+        if clean is not None:
+            entry["args"] = clean
+        entry["status"] = "error" if "error" in result else "ok"
+        entry["summary"] = _summary(c.name, result)
+        entry["duration_ms"] = int((self.mono() - started) * 1000)
+        trace.append(entry)
+        if "error" not in result:
+            corpus.append(json.dumps(result, ensure_ascii=False, default=str))
+            sess.seen |= _ids_in(result)
+        return {"id": c.id, "name": c.name, "response": wrap_tool_result(result)}
+
+    def _finish(self, ctx: ToolContext, sess: AgentSession, final: FinalAnswer, corpus: list[str],
+                trace: list[dict[str, Any]], usage: dict[str, int], model_name: str | None) -> AgentResult:
+        cfg = self.config
+        digits = set().union(*(_digits(x) for x in corpus))
+        message, removed = sanitize(final.message, digits)
+        dropped, cards, used = [], [], set()
+        for r in final.recommendations:
+            v = resolve(ctx.session, cfg.enabled_sources, r.notice_id)
+            if v is None or v.key not in sess.seen:
+                dropped.append(r.notice_id)
+                continue
+            if v.key in used:
+                continue
+            used.add(v.key)
+            reason, rm = sanitize(r.reason, digits)
+            removed += rm
+            cards.append(build_card(ctx, v, reason))
+        follow = []
+        for q in final.follow_up_questions:
+            q2, rm = sanitize(q, digits)
+            removed += rm
+            if q2:
+                follow.append(q2)
+        coverage = None
+        last = _last_search(trace)
+        if last is not None:
+            shown_ids = {c["notice_id"] for c in cards}
+            complete = (last["total_matched"] == last["returned"] and set(last["notice_ids"]) <= shown_ids)
+            coverage = {"total_matched": last["total_matched"], "shown": len(cards), "complete": complete}
+            if cards and not complete:  # 일부만 보여 주면서 '전체·모두'라고 안내하는 문장은 지운다
+                kept = []
+                for snt in re.split(r"(?<=[.!?。])\s+|\n+", message):
+                    if snt.strip() and _COMPLETE_CLAIM.search(snt):
+                        removed.append({"sentence": snt.strip(), "why": "일부만 표시했는데 전체라고 안내"})
+                    elif snt.strip():
+                        kept.append(snt.strip())
+                message = " ".join(kept)
+        if not message:
+            message = "아래 카드의 공지 정보를 확인해 주세요." if cards else "조건에 맞는 공지를 찾지 못했습니다."
+        if coverage and cards:
+            line = (f"검색 결과 {coverage['total_matched']}건을 모두 표시합니다." if coverage["complete"] else
+                    f"검색 결과 {coverage['total_matched']}건 중 {coverage['shown']}건을 표시합니다.")
+            message = f"{line}\n{message}"
+        trace.append({"step": len(trace) + 1, "type": "final", "status": "ok",
+                      "recommended": [c["notice_id"] for c in cards], "dropped_notice_ids": dropped,
+                      "removed_sentences": len(removed)})
+        return AgentResult(status="ok", message=message, cards=cards, follow_up_questions=follow,
+                           reference=cfg.clock.describe(), trace=trace, usage=usage,
+                           grounding={"dropped_notice_ids": dropped, "removed_sentences": removed},
+                           profile_fields=sess.profile.provided(), model=model_name, coverage=coverage)
+
+
+def agent_from_settings(settings: Any, enabled_sources: list[str], client: Any | None = None) -> Agent:
+    from backend.db.session import readonly_session
+    from backend.llm.client import CallBudget, GeminiClient
+
+    if client is None:
+        client = GeminiClient(api_key=settings.api_key, model=settings.model, timeout=settings.request_timeout,
+                              min_interval=settings.min_interval,
+                              budget=CallBudget(settings.max_calls_per_run, settings.call_budget, settings.usage_log))
+    cfg = AgentConfig(enabled_sources=enabled_sources, clock=ReferenceClock.from_settings(settings),
+                      school_names=settings.school_names, max_llm_calls=settings.max_llm_calls_per_turn,
+                      max_tool_calls=settings.max_tool_calls_per_turn, turn_timeout=settings.turn_timeout)
+    return Agent(client, readonly_session, cfg)

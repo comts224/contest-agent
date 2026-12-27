@@ -106,6 +106,25 @@ docker compose up -d postgres mock_site      # 또는 uvicorn으로 가상 서�
   (`confirmed`·`partial`·`conflict`·`unknown`)에 기록된다.
 - 실제 API 테스트는 `RUN_LIVE_GEMINI=1`일 때만 실행된다(기본 테스트는 API를 호출하지 않음).
 
+## AI Agent (Gemini Function Calling, 핵심 로직)
+
+```powershell
+.venv\Scripts\python -m backend.agent.run --dry-run                       # API 호출 없이 설정·호출 상한 확인
+.venv\Scripts\python -m backend.agent.run --live -m "12월에 신청할 수 있는 AI 공모전 찾아줘"
+.venv\Scripts\python -m backend.agent.run --live -m "컴퓨터공학과 3학년 학부 재학생이야" -m "지원할 만한 장학금 있어?"
+.venv\Scripts\python -m eval.agent.eligibility_eval                       # 지원 판정 엔진 vs 정답(API 호출 없음)
+.venv\Scripts\python -m eval.agent.run_queries --dry-run                  # 평가 질의 8개·예상 호출량
+```
+
+- 도구 4개(`search_notices`·`get_notice_detail`·`check_eligibility`·`set_user_profile`)와 종료용 `final_answer`.
+  DB는 읽기 전용 트랜잭션으로만 조회한다.
+- 지원 가능 여부는 규칙 엔진(`backend/agent/eligibility.py`)이 eligible·ineligible·unknown으로 판정한다.
+  답변 카드의 기간·서류·판정·원문 링크는 코드가 DB에서 채우고, Gemini는 공지 선택과 안내 문장만 맡는다.
+- 기준 시각: `SERVICE_CLOCK=demo`(기본, `REFERENCE_DATE`+`REFERENCE_TIME` = 2026-12-28 12:00) 또는 `real`.
+- 호출 상한: 질문당 LLM 6회·도구 8회·60초. API 요청은 실행 1회 `AGENT_MAX_CALLS_PER_RUN`(40),
+  Agent 단계 전체 `AGENT_CALL_BUDGET`(80, `storage/agent_calls.jsonl` 기준, 추출 단계와 별도).
+- FastAPI 연결·React 화면은 다음 단계에서 구현한다.
+
 ## 테스트
 
 ```powershell

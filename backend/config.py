@@ -126,3 +126,68 @@ def gemini_settings() -> GeminiSettings:
         call_budget=int(os.environ.get("GEMINI_CALL_BUDGET", "100")),
         usage_log=collector_settings().storage_dir / "llm_calls.jsonl",
     )
+
+
+# ── AI Agent ────────────────────────────────────────────────────────────────
+
+DEFAULT_REFERENCE_DATE = "2026-12-28"
+DEFAULT_REFERENCE_TIME = "12:00"
+SCHOOL_NAMES_DEFAULT = "가상대학교,본교"
+
+
+@dataclass(frozen=True)
+class AgentSettings:
+    """AI Agent 설정(.env). API 키는 GEMINI_API_KEY를 함께 쓰고, 호출 상한·사용 기록은 추출 단계와 따로 센다.
+
+    - AGENT_MODEL: Agent 모델 ID(기본 gemini-3.5-flash-lite).
+    - AGENT_REQUEST_TIMEOUT: LLM 요청 1회 제한(초, 30). AGENT_TURN_TIMEOUT: 질문 1회 전체 제한(초, 60).
+    - AGENT_MAX_LLM_CALLS_PER_TURN(6) / AGENT_MAX_TOOL_CALLS_PER_TURN(8): 질문 1회당 상한.
+    - AGENT_MAX_CALLS_PER_RUN(40) / AGENT_CALL_BUDGET(80): 실행 1회·Agent 단계 전체 API 요청 상한(재시도·연결 확인 포함).
+      storage/agent_calls.jsonl에 요청 전 기록하므로 재시작해도 이어서 센다.
+    - SERVICE_CLOCK: real(실제 현재 시각, Asia/Seoul) | demo(REFERENCE_DATE + REFERENCE_TIME, 기본 2026-12-28 12:00).
+    - AGENT_SCHOOL_NAMES: 지원 자격의 '본교' 표기(가상 데이터는 '가상대학교').
+    """
+
+    api_key: str | None
+    model: str
+    request_timeout: float
+    turn_timeout: float
+    min_interval: float
+    max_llm_calls_per_turn: int
+    max_tool_calls_per_turn: int
+    max_calls_per_run: int
+    call_budget: int
+    usage_log: Path
+    clock_mode: str
+    reference_date: str
+    reference_time: str
+    school_names: tuple[str, ...]
+
+    def __repr__(self) -> str:  # API 키 노출 방지
+        return (f"AgentSettings(api_key={'set' if self.api_key else 'missing'}, model={self.model!r}, "
+                f"clock={self.clock_mode}, max_calls_per_run={self.max_calls_per_run}, "
+                f"call_budget={self.call_budget})")
+
+
+def agent_settings() -> AgentSettings:
+    mode = (os.environ.get("SERVICE_CLOCK") or "demo").strip().lower()
+    if mode not in ("real", "demo"):
+        raise RuntimeError("SERVICE_CLOCK은 real 또는 demo여야 합니다.")
+    names = tuple(n.strip() for n in (os.environ.get("AGENT_SCHOOL_NAMES") or SCHOOL_NAMES_DEFAULT).split(",")
+                  if n.strip())
+    return AgentSettings(
+        api_key=os.environ.get("GEMINI_API_KEY") or None,
+        model=os.environ.get("AGENT_MODEL") or DEFAULT_GEMINI_MODEL,
+        request_timeout=float(os.environ.get("AGENT_REQUEST_TIMEOUT", "30")),
+        turn_timeout=float(os.environ.get("AGENT_TURN_TIMEOUT", "60")),
+        min_interval=float(os.environ.get("GEMINI_MIN_INTERVAL", "4.5")),
+        max_llm_calls_per_turn=int(os.environ.get("AGENT_MAX_LLM_CALLS_PER_TURN", "6")),
+        max_tool_calls_per_turn=int(os.environ.get("AGENT_MAX_TOOL_CALLS_PER_TURN", "8")),
+        max_calls_per_run=int(os.environ.get("AGENT_MAX_CALLS_PER_RUN", "40")),
+        call_budget=int(os.environ.get("AGENT_CALL_BUDGET", "80")),
+        usage_log=collector_settings().storage_dir / "agent_calls.jsonl",
+        clock_mode=mode,
+        reference_date=os.environ.get("REFERENCE_DATE") or DEFAULT_REFERENCE_DATE,
+        reference_time=os.environ.get("REFERENCE_TIME") or DEFAULT_REFERENCE_TIME,
+        school_names=names or ("본교",),
+    )

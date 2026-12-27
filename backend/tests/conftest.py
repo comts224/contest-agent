@@ -123,10 +123,13 @@ def _no_real_gemini(request, monkeypatch):
     if os.environ.get("RUN_LIVE_GEMINI") == "1" and request.node.get_closest_marker("live_gemini"):
         return
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
-    from backend.extractor import llm
+    from backend.llm import client as llm
 
     def blocked(self, *a, **k):
         raise AssertionError("테스트에서 실제 Gemini 호출 시도")
 
-    monkeypatch.setattr(llm.GeminiClient, "_sdk_send", blocked)
+    # 실제 SDK 클라이언트 생성(_client)을 막으면 _sdk_send·_sdk_chat 모두 네트워크에 닿지 않는다.
+    # _sdk_chat은 변환 로직을 가짜 클라이언트로 시험할 수 있도록 남겨 둔다.
+    for name in ("_sdk_send", "_client"):
+        monkeypatch.setattr(llm.GeminiClient, name, blocked)
 

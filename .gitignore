@@ -15,3 +15,6 @@ storage/
 Thumbs.db
 .vscode/
 .idea/
+
+# 팀원 참고 자료(커밋 제외)
+team_reference/

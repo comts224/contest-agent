@@ -153,3 +153,24 @@ def test_llm_client_disables_sdk_auto_function_calling_and_retry():
     src = (BACKEND / "llm" / "client.py").read_text(encoding="utf-8")
     assert src.count("AutomaticFunctionCallingConfig(disable=True)") >= 2
     assert "HttpRetryOptions(attempts=1)" in src
+
+
+def test_api_uses_only_service_layers_and_has_no_writes():
+    """서비스 API는 Agent·DB(읽기 전용)·설정·LLM만 쓴다. 수집기·파서·추출기·정답을 참조하지 않고 쓰기·임의 SQL이 없다."""
+    api = BACKEND / "api"
+    banned_imports = re.compile(r"^\s*(from|import)\s+(mock_site|eval|tools|backend\.collector|backend\.parser|"
+                                r"backend\.extractor)(\.|\s|$)", re.M)
+    banned = re.compile(r"(?<![.\w])(insert|update|delete)\s*\(|\b(session|db|s)\.(add|add_all|delete|merge|commit|flush)\(|"
+                        r"\btext\s*\(|\.execute\(|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|DROP\s+|ALTER\s+|TRUNCATE",
+                        re.I)
+    files = list(api.rglob("*.py"))
+    assert files
+    for path in files:
+        src = path.read_text(encoding="utf-8")
+        assert not banned_imports.search(src), path.name
+        for t in ("notices.json", "mock_notices_truth", "mock_site/data", "eval/truth", "tools/mock_data"):
+            assert t not in src, (path.name, t)
+        for i, line in enumerate(src.splitlines(), 1):
+            assert not banned.search(line.split("#", 1)[0]), (path.name, i, line)
+    app_src = (api / "app.py").read_text(encoding="utf-8")
+    assert "from backend.db.session import readonly_session as session_provider" in app_src

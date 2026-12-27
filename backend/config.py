@@ -191,3 +191,38 @@ def agent_settings() -> AgentSettings:
         reference_time=os.environ.get("REFERENCE_TIME") or DEFAULT_REFERENCE_TIME,
         school_names=names or ("본교",),
     )
+
+
+@dataclass(frozen=True)
+class ApiSettings:
+    """서비스 API(FastAPI) 설정.
+
+    - API_HOST(127.0.0.1) / API_PORT(8200): 이 PC에서만 접속.
+    - API_CORS_ORIGINS: 허용할 화면 주소(쉼표 구분, 기본 React 개발 서버 5273).
+    - API_SESSION_TTL(7200초) / API_MAX_SESSIONS(200): 세션 메모리 보관 시간·최대 수(DB·파일 저장 없음).
+    - API_MAX_CONCURRENT_CHATS(2): 동시에 처리할 질문 수. API_MAX_MESSAGE_CHARS(500): 질문 길이.
+    - AGENT_LIVE: 1일 때만 질문 API가 실제 Gemini를 호출한다(기본 꺼짐).
+    """
+
+    host: str
+    port: int
+    cors_origins: tuple[str, ...]
+    session_ttl: float
+    max_sessions: int
+    max_concurrent_chats: int
+    max_message_chars: int
+    agent_live: bool
+
+
+def api_settings() -> ApiSettings:
+    origins = os.environ.get("API_CORS_ORIGINS") or "http://localhost:5273,http://127.0.0.1:5273"
+    return ApiSettings(
+        host=os.environ.get("API_HOST") or "127.0.0.1",
+        port=int(os.environ.get("API_PORT", "8200")),
+        cors_origins=tuple(o.strip() for o in origins.split(",") if o.strip()),
+        session_ttl=float(os.environ.get("API_SESSION_TTL", "7200")),
+        max_sessions=int(os.environ.get("API_MAX_SESSIONS", "200")),
+        max_concurrent_chats=int(os.environ.get("API_MAX_CONCURRENT_CHATS", "2")),
+        max_message_chars=int(os.environ.get("API_MAX_MESSAGE_CHARS", "500")),
+        agent_live=(os.environ.get("AGENT_LIVE") or "").strip() == "1",
+    )

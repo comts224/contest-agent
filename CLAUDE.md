@@ -134,6 +134,16 @@
 - trace에는 실제 실행 기록(도구명·검증된 입력·결과 요약·소요 시간)만 남긴다. 사용자 조건 값·모델 내부 추론은 넣지 않는다.
 - 실제 API 호출은 `--live`로만. 평가 질의(`eval/agent`)는 정답·기대값을 평가 폴더에서만 쓴다.
 
+## 서비스 API 규칙 (FastAPI)
+
+- `backend/api`는 Agent·DB(읽기 전용 세션)·설정·LLM 계층만 쓴다. 수집기·파서·추출기·정답 import 금지, 쓰기·임의 SQL 없음(정적 테스트).
+- 127.0.0.1:8200에서 실행. CORS는 React 개발 서버(5273)만 허용. Agent 로직·DB 스키마는 API 때문에 바꾸지 않는다.
+- 질문 API는 `AGENT_LIVE=1`일 때만 실제 Gemini를 호출한다(기본 꺼짐). 목록·상세·세션 API는 Gemini를 부르지 않는다.
+- 세션은 서버 메모리에만(2시간 만료, 최대 200개, 가득 차면 거부·다른 세션을 밀어내지 않음). 세션 ID는 `X-Session-Id` 헤더로만
+  주고받고 URL에 넣지 않는다. 세션 ID·질문 내용·사용자 조건 값은 로그에 남기지 않는다. 같은 세션 동시 질문은 409, 전체 동시 질문 2개.
+- 오류 응답은 `{"error": {"code", "message", "details?"}}` 하나로 통일하고 입력값·내부 정보를 되돌려 주지 않는다.
+- API 명세는 `docs/API.md`(React 개발용). API를 바꾸면 명세도 함께 고친다.
+
 ## 데이터 규칙 (반드시 지킬 것)
 
 - **실제 전북대 홈페이지는 학교 허락 전까지 자동 수집하지 않는다.**
@@ -156,10 +166,11 @@
 
 - `mock_site/` — 가상 공지 서버 (독립 실행, 포트 8100)
 - `tools/mock_data/` — 가상 공지 작성 원본, 데이터·첨부파일 생성 스크립트
+- `docs/` — React 개발용 API 명세(`API.md`)
 - `eval/` — 평가용 정답 데이터와 그 검증 테스트, 추출 정확도 평가(`eval/extraction`), Agent 평가(`eval/agent`)
 - `backend/` — 서비스 백엔드. 현재 `config.py`(환경 설정), `db/`(모델·세션·해시·저장 헬퍼·마이그레이션),
   `collector/`(수집 계층: 공통 인터페이스·안전한 HTTP·정제·첨부 저장·실행), `parser/`(첨부 텍스트 추출), `extractor/`(Gemini 구조화 추출),
-  `llm/`(공용 Gemini 클라이언트), `agent/`(AI Agent: 도구·규칙 엔진·Controller)
+  `llm/`(공용 Gemini 클라이언트), `agent/`(AI Agent: 도구·규칙 엔진·Controller), `api/`(FastAPI 서비스 API)
 - Docker Compose 프로젝트 이름은 `contest-agent`로 고정한다(다른 프로젝트와 리소스 분리).
 
 ## 자주 쓰는 명령
@@ -175,5 +186,6 @@ docker compose up -d postgres                            # DB 실행
 .venv\Scripts\python -m backend.extractor.run --dry-run   # 구조화 추출 대상·예상 비용(실제 호출은 --live)
 .venv\Scripts\python -m backend.agent.run --dry-run       # Agent 설정·호출 상한(실제 호출은 --live -m "질문")
 .venv\Scripts\python -m eval.agent.eligibility_eval       # 지원 판정 엔진 vs 정답(API 호출 없음)
+.venv\Scripts\python -m uvicorn backend.api.app:app --host 127.0.0.1 --port 8200   # 서비스 API(질문 API 실제 호출은 AGENT_LIVE=1)
 .venv\Scripts\python -m uvicorn mock_site.app:app --port 8100 --reload
 ```

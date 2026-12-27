@@ -125,6 +125,16 @@ docker compose up -d postgres mock_site      # 또는 uvicorn으로 가상 서�
   Agent 단계 전체 `AGENT_CALL_BUDGET`(80, `storage/agent_calls.jsonl` 기준, 추출 단계와 별도).
 - FastAPI 연결·React 화면은 다음 단계에서 구현한다.
 
+## 서비스 API (FastAPI, 포트 8200)
+
+```
+.venv\Scripts\python -m uvicorn backend.api.app:app --host 127.0.0.1 --port 8200
+```
+
+- React 화면용 API. 명세(요청·응답 예시, 오류 형식): [docs/API.md](docs/API.md), 자동 문서: http://127.0.0.1:8200/api/docs
+- 공지 목록·상세·세션 API는 Gemini를 부르지 않는다. 질문 API(`POST /api/chat`)는 `AGENT_LIVE=1`일 때만 실제 호출한다(기본 꺼짐).
+- 세션은 `X-Session-Id` 헤더, 서버 메모리에만 보관(2시간 만료). 사용자 조건은 DB·로그에 저장하지 않는다.
+
 ## 테스트
 
 ```powershell

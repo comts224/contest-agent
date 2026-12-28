@@ -317,3 +317,71 @@ def test_profile_and_search_in_one_response_needs_two_llm_calls(db_seeded):
     search = next(t for t in r.trace if t.get("name") == "search_notices")
     assert search["status"] == "ok"
     assert "한 번의 응답에서 함께 요청" in fake.requests[0]["system"] and r.prompt_version == "agent-v3"
+
+
+# ── 후속 질문: 이전 질문에서 확인한 공지의 검증된 정보만 근거로 인정 ─────────────────────
+
+def _two_turns(db, second_final, first=None):
+    agent, _ = make_agent(db, [
+        resp(first or call("get_notice_detail", "c1", notice_id="mock_site:9001")),
+        resp(final("확인했습니다.", [("mock_site:9001", "AI 공모전")])),
+        resp(second_final),
+    ])
+    sess = AgentSession()
+    agent.run(sess, "AI 아이디어 공모전 알려줘")
+    return agent, sess, agent.run(sess, "그 공모전 서류랑 마감 알려줘")
+
+
+def test_follow_up_answer_about_previously_checked_notice_is_kept(db_seeded):
+    _, _, r = _two_turns(db_seeded, final(
+        "9001번 공모전의 제출 서류는 참가신청서와 아이디어 기획서이고, 마감은 2027년 1월 9일 17시입니다.",
+        [("mock_site:9001", "서류 안내")]))
+    assert r.grounding["removed_sentences"] == []
+    assert "9001번 공모전의 제출 서류" in r.message and r.usage["tool_calls"] == 0
+
+
+def test_follow_up_still_removes_invented_numbers_and_unknown_notice(db_seeded):
+    _, _, r = _two_turns(db_seeded, final(
+        "마감은 2027년 1월 9일 17시입니다. 선발 인원은 77명입니다. 9999번 공지도 함께 보세요.",
+        [("mock_site:9001", "서류 안내")]))
+    removed = {x["sentence"]: x["why"] for x in r.grounding["removed_sentences"]}
+    assert set(removed) == {"선발 인원은 77명입니다.", "9999번 공지도 함께 보세요."}
+    assert all(w.startswith("도구 결과에 없는 숫자") for w in removed.values())
+
+
+def test_follow_up_numbers_of_notice_without_card_are_not_allowed(db_seeded):
+    # 이전에 조회했어도 이번 답변 카드가 아닌 공지의 정보는 근거로 쓰지 않는다
+    _, _, r = _two_turns(db_seeded, final("9001번 마감은 1월 9일 17시입니다.", []))
+    assert r.cards == [] and [x["sentence"] for x in r.grounding["removed_sentences"]] == ["9001번 마감은 1월 9일 17시입니다."]
+
+
+def test_other_session_evidence_is_not_used(db_seeded):
+    agent, _ = make_agent(db_seeded, [
+        resp(call("get_notice_detail", "c1", notice_id="mock_site:9001")),
+        resp(final("확인했습니다.", [("mock_site:9001", "AI 공모전")])),
+        resp(final("9001번 공모전 마감은 1월 9일 17시입니다.", [("mock_site:9001", "서류 안내")])),
+    ])
+    agent.run(AgentSession(), "AI 아이디어 공모전 알려줘")       # 세션 A에서 조회
+    other = AgentSession()
+    r = agent.run(other, "그 공모전 마감 알려줘")                  # 세션 B는 조회한 적 없음
+    assert r.cards == [] and r.grounding["dropped_notice_ids"] == ["mock_site:9001"]
+    assert [x["sentence"] for x in r.grounding["removed_sentences"]] == ["9001번 공모전 마감은 1월 9일 17시입니다."]
+
+
+def test_follow_up_on_stale_notice_does_not_confirm_old_values(db_seeded):
+    from sqlalchemy import update
+    from backend.db.models import Notice
+    agent, _ = make_agent(db_seeded, [
+        resp(call("get_notice_detail", "c1", notice_id="mock_site:9001")),
+        resp(final("확인했습니다.", [("mock_site:9001", "AI 공모전")])),
+        resp(final("9001번 공모전입니다. 마감은 1월 9일 17시입니다.", [("mock_site:9001", "원문 확인 필요")])),
+    ])
+    sess = AgentSession()
+    agent.run(sess, "AI 아이디어 공모전 알려줘")
+    db_seeded.execute(update(Notice).where(Notice.source_id == "9001").values(content_hash="c" * 64))  # 원문 변경
+    db_seeded.flush()
+    db_seeded.expire_all()
+    r = agent.run(sess, "그 공모전 마감 알려줘")
+    assert r.cards[0]["analysis_state"] == "stale"
+    assert [x["sentence"] for x in r.grounding["removed_sentences"]] == ["마감은 1월 9일 17시입니다."]
+    assert "9001번 공모전입니다." in r.message  # 공지 ID는 인정, 오래된 분석의 날짜는 확정하지 않음

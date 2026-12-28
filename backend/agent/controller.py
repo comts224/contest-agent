@@ -91,6 +91,20 @@ def _searched_ids(trace: list[dict[str, Any]]) -> set[str]:
             for i in t.get("summary", {}).get("notice_ids", [])}
 
 
+def _card_digits(card: dict[str, Any]) -> set[str]:
+    """카드(코드가 DB로 채운 검증된 정보)의 숫자. LLM이 쓴 추천 이유는 넣지 않는다.
+    분석이 최신이 아니면(오래됨·실패·없음) 공지 ID와 제목의 숫자만."""
+    if card.get("analysis_state") != "fresh":
+        return _digits(card["notice_id"]) | _digits(card.get("title") or "")
+    elig = {k: v for k, v in (card.get("eligibility") or {}).items() if k != "engine_version"}
+    info = {k: card.get(k) for k in _CARD_INFO_KEYS} | {"eligibility": elig}
+    return _digits(json.dumps(info, ensure_ascii=False, default=str))
+
+
+# 숫자 근거로 쓰는 카드 항목(공지 정보). 링크 주소·엔진 버전·LLM 추천 이유는 넣지 않는다.
+_CARD_INFO_KEYS = ("notice_id", "title", "period", "required_documents", "apply_method", "capacity")
+
+
 def _last_search(trace: list[dict[str, Any]]) -> dict[str, Any] | None:
     for t in reversed(trace):
         if t.get("name") == "search_notices" and t.get("status") == "ok" and "total_matched" in t.get("summary", {}):
@@ -263,15 +277,9 @@ class Agent:
     def _finish(self, ctx: ToolContext, sess: AgentSession, final: FinalAnswer, corpus: list[str],
                 trace: list[dict[str, Any]], usage: dict[str, int], model_name: str | None) -> AgentResult:
         cfg = self.config
-        digits = set().union(*(_digits(x) for x in corpus))
         titles = {v.key: v.notice.title for v in load_views(ctx.session, cfg.enabled_sources)}
-
-        def check(text: str) -> tuple[str, list[dict[str, str]]]:
-            t1, r1 = sanitize(text, digits)
-            t2, r2 = ground_mentions(t1, titles, sess.seen)  # 결과에 없는 공지를 언급한 문장 제거
-            return t2, r1 + r2
-        message, removed = check(final.message)
-        dropped, cards, used = [], [], set()
+        # 1) 카드: 이 세션에서 도구 결과로 확인한 공지만, 지금 DB에서 다시 읽어 구성한다
+        dropped, cards, reasons, used = [], [], [], set()
         for r in final.recommendations:
             v = resolve(ctx.session, cfg.enabled_sources, r.notice_id)
             if v is None or v.key not in sess.seen:
@@ -280,9 +288,23 @@ class Agent:
             if v.key in used:
                 continue
             used.add(v.key)
-            reason, rm = check(r.reason)
+            cards.append(build_card(ctx, v, None))
+            reasons.append(r.reason)
+        # 2) 문장 숫자 검사의 근거: 이번 질문의 도구 결과·사용자 메시지 + 이번 답변 카드의 검증된 정보.
+        #    이전 질문에서 조회한 공지를 후속 질문에서 다시 안내할 수 있게 하되, 세션의 숫자 전체가 아니라
+        #    지금 카드로 보여 주는 공지의 정보(현재 DB 기준)만 인정한다. 분석이 오래됐거나 실패한 공지는
+        #    공지 ID·제목의 숫자만 인정한다(바뀐 원문의 옛 분석 값을 문장으로 확정하지 않음).
+        digits = set().union(*(_digits(x) for x in corpus), *(_card_digits(c) for c in cards))
+
+        def check(text: str) -> tuple[str, list[dict[str, str]]]:
+            t1, r1 = sanitize(text, digits)
+            t2, r2 = ground_mentions(t1, titles, sess.seen)  # 결과에 없는 공지를 언급한 문장 제거
+            return t2, r1 + r2
+        message, removed = check(final.message)
+        for card, raw in zip(cards, reasons):
+            reason, rm = check(raw)
             removed += rm
-            cards.append(build_card(ctx, v, reason))
+            card["reason"] = reason or None
         follow = []
         for q in final.follow_up_questions:
             q2, rm = check(q)

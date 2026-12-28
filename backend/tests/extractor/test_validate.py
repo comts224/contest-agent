@@ -305,3 +305,54 @@ def test_year_in_quote_still_wins_over_model_year():
 def test_explicit_year_dates_have_no_inference_note():
     v = run(good())
     assert "year_inferred" not in v.field_status["apply_period"]
+
+
+# ── 날짜 역할 검증: 신청 기간이 아닌 날짜를 신청 마감으로 쓰지 않는다 ─────────────────────
+
+def _roles(body, end_quote, end_date, start=None, posted=date(2026, 12, 1), docs=None, status=None):
+    ex = extraction(apply_type="period", apply_start_candidates=[start] if start else [],
+                    apply_end_candidates=[dc(end_date, end_quote)])
+    return run(ex, docs=docs or {"body": body}, status=status, posted=posted)
+
+
+def test_submission_deadline_is_not_application_deadline():
+    body = "■ 접수 기간 : 2026. 12. 1.(화) ~ 2026. 12. 18.(금)\n■ 결과물 제출 : 2027. 1. 29.(금)까지"
+    v = _roles(body, "결과물 제출 : 2027. 1. 29.(금)까지", "2027-01-29")
+    assert v.apply_end_date is None and "date_role_mismatch:submission:apply_end" in v.issues
+    assert v.field_status["apply_period"]["date_roles_rejected"] == ["apply_end:2027-01-29(작품·결과물 제출)"]
+
+
+def test_application_form_submission_counts_as_application():
+    v = _roles("■ 지원서 제출 : 2027. 1. 11.(월) 18:00까지", "2027. 1. 11.(월) 18:00까지", "2027-01-11")
+    assert v.apply_end_date == date(2027, 1, 11)
+
+
+def test_heading_line_above_date_sets_role():
+    body = "모집 일정\n2026. 12. 7.(월) ~ 2026. 12. 24.(목)\n심사 일정\n2027. 1. 7.(목)"
+    assert _roles(body, "2026. 12. 7.(월) ~ 2026. 12. 24.(목)", "2026-12-24").apply_end_date == date(2026, 12, 24)
+    v = _roles(body, "2027. 1. 7.(목)", "2027-01-07")
+    assert v.apply_end_date is None and "date_role_mismatch:review:apply_end" in v.issues
+
+
+def test_sentence_above_is_not_used_as_label():
+    body = "겨울 캠프를 운영합니다.\n2027. 1. 18.(월) ~ 2027. 1. 20.(수)"
+    v = _roles(body, "2027. 1. 18.(월) ~ 2027. 1. 20.(수)", "2027-01-20")
+    assert v.apply_end_date is None and "date_role_unknown:apply_end" in v.issues
+
+
+def test_table_row_header_sets_role_per_row():
+    body = "[표]\n일정 | 날짜\n서류 접수 | 2026. 12. 14. ~ 2026. 12. 23.\n면접 | 2027. 1. 6."
+    assert _roles(body, "서류 접수 | 2026. 12. 14. ~ 2026. 12. 23.", "2026-12-23").apply_end_date == date(2026, 12, 23)
+    assert _roles(body, "면접 | 2027. 1. 6.", "2027-01-06").apply_end_date is None
+
+
+def test_attachment_dates_use_attachment_context_and_conflict_stays():
+    docs = {"body": "■ 신청 기간 : 2026. 12. 1.(화) ~ 2026. 12. 20.(일)",
+            "attachment:a.pdf": "가. 신청 기간: 2026. 12. 1.(화) ~ 2026. 12. 22.(화)\n나. 발표: 2027. 1. 4.(월)"}
+    ex = extraction(apply_type="period", apply_end_candidates=[
+        dc("2026-12-20", "2026. 12. 1.(화) ~ 2026. 12. 20.(일)"),
+        dc("2026-12-22", "2026. 12. 1.(화) ~ 2026. 12. 22.(화)", source="attachment:a.pdf"),
+        dc("2027-01-04", "발표: 2027. 1. 4.(월)", source="attachment:a.pdf")])
+    v = run(ex, docs=docs, status={"attachment:a.pdf": "ok"})
+    assert v.apply_end_date is None and v.field_status["apply_period"]["status"] == "conflict"  # 12/20 vs 12/22
+    assert "date_role_mismatch:announce:apply_end" in v.issues  # 발표일은 충돌 후보에도 넣지 않음

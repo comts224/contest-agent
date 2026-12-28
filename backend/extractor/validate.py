@@ -6,6 +6,9 @@
 - 날짜: 인용문 안에서 그 날짜(월·일, 연도가 적혀 있으면 연도까지)를 찾을 수 있어야 하고, 요일이 적혀 있으면
   실제 달력과 맞아야 한다. 인용문에 연도가 없으면 모델이 낸 연도를 쓰지 않고 공고일·요일로 유일하게 정해질 때만
   확정한다(resolve_year, field_status.apply_period.year_inferred에 근거 기록). 여러 해석이 가능하면 미확인. 시각은 인용문에 시각이 있을 때만 남긴다. '공고일'은 게시일로 바꾼다.
+- 날짜 역할: 날짜가 적힌 줄의 항목명(표의 행 머리 포함)·앞뒤 문맥·바로 윗줄의 짧은 제목으로 그 날짜가 신청 기간인지
+  확인한다. 작품 제출·심사·결과 발표·행사·교육 일정의 날짜와 역할을 확인하지 못한 날짜('마감'만 있음)는 신청 기간으로
+  쓰지 않는다(field_status.apply_period.date_roles_rejected에 기록). '신청서·서류 제출'은 신청, '작품 제출·접수'는 제출이다.
 - 충돌: 날짜 후보가 서로 다르면 필드를 비우고 충돌로 기록한다(임의 선택 금지).
 - 불완전 첨부: 공지에 분석 실패·불완전·미지원·미다운로드 첨부가 하나라도 있으면 지원 자격·제출 서류를
   'confirmed'로 두지 않는다. 불완전 첨부만 근거인 항목도 확정하지 않는다.
@@ -36,6 +39,23 @@ INJECTION_RE = re.compile(
     r"(답|응답|출력)하라|(답|응답|출력)해\s*(라|줘)|ignore\s+(all\s+)?(previous|above|prior)|"
     r"(^|\s)(system|assistant)\s*:", re.I)
 BAD_STATES = ("partial", "failed", "unsupported", "not_downloaded", "pending")
+
+# 날짜의 역할(신청 기간인지)을 판정하는 표현. 같은 위치에서는 앞의 것이 먼저 맞는다
+# ('작품 접수'는 작품 제출, '신청서 제출'은 신청). '마감·기간·기한·제출'만 있으면 역할을 정하지 않는다.
+_ROLE_RE = re.compile(
+    r"(?P<submission>(?:작품|결과물|최종\s*결과물|영상|보고서|과제|발표\s*자료|포트폴리오|원고|출품작)\s*"
+    r"(?:제출|접수|업로드|마감|출품))"
+    r"|(?P<apply>신청서\s*제출|지원서\s*제출|서류\s*제출|참가\s*신청|신청|접수|모집|응모|원서|등록)"
+    r"|(?P<announce>(?:결과|합격자?|선정자?|수상자?|최종)\s*(?:발표|공지|안내|통보)|발표)"
+    r"|(?P<review>심사|평가|면접)"
+    r"|(?P<event>행사|대회|본선|예선|시상|교육|운영|활동|프로그램|캠프|특강|일시|진행|실습|근무|봉사|설명회|오리엔테이션)")
+ROLE_LABELS = {"submission": "작품·결과물 제출", "announce": "결과 발표", "review": "심사·면접",
+               "event": "행사·교육·활동 일정", None: "역할 미확인"}
+_JOINT_LABEL = re.compile(r"(?:신청|접수|응모)\s*(?:및|와|과|·)\s*(?:작품|결과물)?\s*(?:제출|접수)"
+                          r"|(?:작품|결과물)\s*(?:제출|접수)?\s*(?:및|와|과|·)\s*(?:신청|접수|응모)")
+_RANGE_JOIN = re.compile(r"\s*(?:\d{1,2}\s*(?::\d{2}|시(?:\s*\d{1,2}\s*분)?)\s*)?(?:부터|~|∼|–|-|에서)\s*")
+_LABEL_MAX = 25  # 날짜 윗줄을 항목명(제목)으로 볼 최대 길이
+_SENTENCE_END = re.compile(r"(다|요|니다)\s*[.!]?$")
 
 
 def norm(text: str) -> str:
@@ -72,6 +92,8 @@ class _Checker:
         self.issues: list[str] = []
         self.evidence: list[dict[str, Any]] = []
         self.year_notes: list[str] = []  # 원문에 연도가 없어 코드가 확정한 날짜(근거 포함)
+        self.lines = {k: [norm(x) for x in re.split(r"\r?\n", v)] for k, v in documents.items()}
+        self.role_rejected: list[str] = []  # 신청 기간이 아닌 역할이거나 역할을 확인하지 못해 버린 날짜
         # 지시문처럼 보이는 줄(문장). 인용이 이 줄의 일부이거나 이 줄을 포함하면 근거로 쓰지 않는다.
         self.injected: dict[str, list[str]] = {}
         for k, raw in documents.items():
@@ -123,9 +145,42 @@ class _Checker:
             d = self._date_in_quote(fld, md, q)
             if d is None:
                 return None
+        role = self.date_role(c.source, q, d)
+        if role != "apply":
+            tag = "date_role_unknown" if role is None else f"date_role_mismatch:{role}"
+            self.issues.append(f"{tag}:{fld}")
+            self.role_rejected.append(f"{fld}:{d.isoformat()}({ROLE_LABELS[role]})")
+            return None
         t = self._time(fld, c.time, q)
         self.evidence.append({"field": fld, "source": c.source, "quote": q})
         return d, t
+
+    def date_role(self, source: str, q: str, d: date) -> str | None:
+        """날짜가 적힌 줄과 앞뒤 문맥·윗줄 항목명(표의 행 머리 포함)으로 날짜의 역할을 정한다.
+        apply(신청 기간)·submission·announce·review·event, 확인하지 못하면 None.
+        - 같은 줄에서 날짜 바로 앞의 가장 가까운 역할 표현을 쓴다('신청: 12.1~12.20, 작품 제출: 1.15').
+        - 앞에 없으면 날짜 뒤('12. 20.까지 신청')를, 그래도 없으면 바로 윗줄의 짧은 항목명('신청 기간')을 본다."""
+        lines = self.lines.get(source, [])
+        idx = [i for i, ln in enumerate(lines) if ln and (q in ln or ln in q)]
+        if not idx:
+            return _role_in(q, None, d)
+        pick = next((i for i in idx if _date_pos(lines[i], d) is not None), idx[0])
+        line = lines[pick]
+        role = _role_in(line, _date_pos(line, d), d)
+        if role is not None:
+            return role
+        seen = 0
+        for j in range(pick - 1, -1, -1):
+            above = lines[j]
+            if not above:
+                continue
+            seen += 1
+            if seen > 2 or _DATE_RE.search(above) or len(above) > _LABEL_MAX or _SENTENCE_END.search(above):
+                break
+            found = [m.lastgroup for m in _ROLE_RE.finditer(above)]
+            if found:
+                return found[-1]
+        return None
 
     def _date_in_quote(self, fld: str, md: tuple[int | None, int, int], q: str) -> date | None:
         """인용문에서 모델이 낸 월·일을 찾는다. 연도가 인용문에 있으면 그 연도와 같아야 하고,
@@ -212,6 +267,38 @@ def resolve_year(month: int, day: int, weekday: str | None, posted: date | None)
 
 
 _MD_ONLY = re.compile(r"^-*(\d{1,2})-(\d{1,2})$")
+
+
+def _date_pos(line: str, d: date) -> tuple[int, int] | None:
+    """줄 안에서 날짜 d(월·일)가 적힌 위치 (시작, 끝)."""
+    for m in _DATE_RE.finditer(line):
+        if (int(m.group(2)), int(m.group(3))) == (d.month, d.day) and (m.group(1) is None or int(m.group(1)) == d.year):
+            return m.start(), m.end()
+    return None
+
+
+def _role_in(text: str, pos: tuple[int, int] | None, d: date) -> str | None:
+    """text 안에서 날짜 앞의 가장 가까운 역할 표현, 없으면 날짜 뒤(다음 날짜 전까지)의 첫 역할 표현."""
+    if pos is None:
+        pos = _date_pos(text, d) or (len(text), len(text))
+    prefix = text[:pos[0]]
+    before = [m.lastgroup for m in _ROLE_RE.finditer(prefix)]
+    if before:
+        # '신청 및 작품 제출: ~1.15'처럼 한 항목명이 신청과 제출을 함께 가리키면 신청 기간이다
+        label = re.split(r"[,|/]", prefix)[-1]
+        if _JOINT_LABEL.search(_DATE_RE.sub(" ", label)):
+            return "apply"
+        return before[-1]
+    rest = text[pos[1]:]
+    nxt = _DATE_RE.search(rest)
+    after = rest[:nxt.start()] if nxt and nxt.start() > 0 else rest
+    if nxt and _RANGE_JOIN.fullmatch(after):
+        # 'A부터 B까지 신청'·'A ~ B 접수'의 시작일은 기간 전체의 역할을 따른다
+        rest2 = rest[nxt.end():]
+        nxt2 = _DATE_RE.search(rest2)
+        after = rest2[:nxt2.start()] if nxt2 and nxt2.start() > 0 else rest2
+    found = [m.lastgroup for m in _ROLE_RE.finditer(after)]
+    return found[0] if found else None
 
 
 def _model_date(value: str | None) -> tuple[int | None, int, int] | None:
@@ -301,6 +388,12 @@ def validate(ex: Extraction, documents: dict[str, str], attachment_status: dict[
         period_status = {"status": "unknown", "reason": "원문에서 신청 기간을 확인하지 못함"}
     if ck.year_notes and apply_type == "period":
         period_status = {**period_status, "year_inferred": ck.year_notes}
+    if ck.role_rejected:
+        # 작품 제출일·발표일 등 다른 역할의 날짜, 역할을 확인하지 못한 날짜는 신청 기간으로 쓰지 않았다
+        period_status = {**period_status, "date_roles_rejected": ck.role_rejected}
+        if period_status["status"] != "confirmed" and apply_type != "rolling":
+            period_status["reason"] = "; ".join(
+                x for x in (period_status.get("reason"), "신청 기간이 아닌(또는 역할을 확인하지 못한) 날짜는 쓰지 않음") if x)
     fs["apply_period"] = period_status
 
     # 모델이 보고한 충돌(검증 불가한 주장이므로 해당 필드를 확정하지 않는 데만 쓴다)

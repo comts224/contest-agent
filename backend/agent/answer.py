@@ -63,6 +63,36 @@ def sanitize(text: str, corpus_digits: set[str]) -> tuple[str, list[dict[str, st
     return " ".join(kept), removed
 
 
+_NOTICE_WORDS = r"(?:공모전|경진대회|대회|챌린지|장학금|장학생|프로그램|캠프|특강|아카데미|인턴십|설명회|교육|모집|컨설팅|코칭|탐방)"
+_QUOTED_TITLE = re.compile(rf"[「『“\"']([^」』”\"'\n]{{2,60}}?{_NOTICE_WORDS})[」』”\"']")
+_MOCK_TITLE = re.compile(rf"\[가상\]\s*([^,.!?\n「」『』“”\"']{{2,60}}?{_NOTICE_WORDS})")
+
+
+def _core(s: str) -> str:
+    return re.sub(r"[^0-9a-z가-힣]", "", re.sub(r"\[가상\]", "", s or "").lower())
+
+
+def ground_mentions(text: str, titles: dict[str, str], allowed: set[str]) -> tuple[str, list[dict[str, str]]]:
+    """답변 문장이 검색·조회 결과에 없는 공지를 언급하면 그 문장을 지운다.
+    titles: 전체 공지 {notice_id: 제목}, allowed: 이 세션에서 도구 결과로 나온 notice_id.
+    - DB에 있지만 도구 결과에 나오지 않은 공지의 제목을 말하는 문장
+    - 공지 제목처럼 쓴 표현(따옴표·[가상] 머리말)이 도구 결과의 어떤 공지와도 맞지 않는 문장(존재하지 않는 공지)"""
+    allowed_cores = [_core(t) for k, t in titles.items() if k in allowed]
+    other_cores = [c for k, t in titles.items() if k not in allowed and len(c := _core(t)) >= 6]
+    kept, removed = [], []
+    for s in _sentences(text):
+        cs = _core(s)
+        if any(c in cs for c in other_cores):
+            removed.append({"sentence": s, "why": "검색·조회 결과에 없는 공지를 언급"})
+            continue
+        named = [_core(m) for m in _QUOTED_TITLE.findall(s) + _MOCK_TITLE.findall(s)]
+        if any(n and not any(n in a or a in n for a in allowed_cores) for n in named):
+            removed.append({"sentence": s, "why": "도구 결과에 없는 공지명"})
+            continue
+        kept.append(s)
+    return " ".join(kept), removed
+
+
 def build_card(ctx: ToolContext, v: NoticeView, reason: str | None) -> dict[str, Any]:
     d = notice_detail(ctx, v)
     res = judge(v, ctx.profile, ctx.clock, ctx.school_names)

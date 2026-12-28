@@ -204,3 +204,21 @@ def test_explicit_status_with_period_is_applied_and_explained(ctx):
 def test_open_period_validation(ctx):
     r, clean = run_tool(ctx, "search_notices", {"open_from": "2027-02-01", "open_to": "2027-01-01"})
     assert r["error"] == "invalid_arguments" and clean is None
+
+
+# ── 검색 동의어 ───────────────────────────────────────────────────────────────
+
+def test_synonyms_find_same_notice_without_dropping_user_terms(ctx):
+    r, _ = run_tool(ctx, "search_notices", {"keywords": "인공지능"})
+    assert ids(r) == ["mock_site:9001"]                       # 제목은 'AI'
+    r, _ = run_tool(ctx, "search_notices", {"keywords": "AI 경진대회"})
+    assert ids(r) == ["mock_site:9001"]                       # 공모전 ↔ 경진대회
+    r, _ = run_tool(ctx, "search_notices", {"keywords": "인공지능 장학금"})
+    assert ids(r) == []                                        # 여러 낱말은 계속 모두 맞아야 함
+    assert "keyword_expansions" not in r                       # 결과 구조(API 계약)는 그대로
+
+
+def test_ascii_synonym_needs_word_boundary():
+    from backend.agent.tools import _contains, expand_term
+    assert expand_term("AI") == ("ai", "인공지능") and expand_term("없는말") == ("없는말",)
+    assert _contains("생성형 ai 공모", "ai") and not _contains("email 안내", "ai")

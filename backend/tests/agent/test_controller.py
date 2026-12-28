@@ -274,3 +274,46 @@ def test_retry_after_zero_result_that_finds_something_continues(db_seeded):
     r = agent.run(AgentSession(), "인공지능 공모전 찾아줘")
     assert r.status == "ok" and [c["notice_id"] for c in r.cards] == ["mock_site:9001"]
     assert all(t["status"] == "ok" for t in r.trace if t["type"] == "tool")
+
+
+# ── 검색 결과와 답변 일치 ───────────────────────────────────────────────────────
+
+def test_answer_mentioning_notice_outside_results_is_removed(db_seeded):
+    agent, _ = make_agent(db_seeded, [
+        resp(call("search_notices", "c1", categories=["공모전"])),
+        resp(final("AI 아이디어 공모전을 추천합니다. 리더십 아카데미도 함께 보세요. "
+                   "「가상 메타버스 해커톤 공모전」도 있습니다. 원문을 확인하세요.",
+                   [("mock_site:9001", "AI 주제 공모전")])),
+    ])
+    r = agent.run(AgentSession(), "공모전 알려줘")
+    whys = {x["sentence"]: x["why"] for x in r.grounding["removed_sentences"]}
+    assert whys["리더십 아카데미도 함께 보세요."] == "검색·조회 결과에 없는 공지를 언급"     # DB엔 있지만 결과에 없음
+    assert whys["「가상 메타버스 해커톤 공모전」도 있습니다."] == "도구 결과에 없는 공지명"     # 존재하지 않는 공지
+    assert "AI 아이디어 공모전을 추천합니다." in r.message and "원문을 확인하세요." in r.message
+
+
+def test_cards_from_several_searches_get_multi_search_count_line(db_seeded):
+    agent, _ = make_agent(db_seeded, [
+        resp(call("search_notices", "c1", categories=["공모전"])),
+        resp(call("search_notices", "c2", categories=["장학"])),
+        resp(final("모든 공지를 보여 드립니다. 원문을 확인하세요.",
+                   [("mock_site:9001", "공모전"), ("mock_site:9002", "장학금")])),
+    ])
+    r = agent.run(AgentSession(), "공모전이랑 장학금")
+    assert r.message.splitlines()[0].startswith("검색·조회로 확인한 공지 ")
+    assert r.message.splitlines()[0].endswith("중 2건을 표시합니다.")
+    assert "모든 공지를 보여 드립니다." not in r.message
+    assert set(r.coverage) == {"total_matched", "shown", "complete"}  # 응답 구조는 그대로
+
+
+def test_profile_and_search_in_one_response_needs_two_llm_calls(db_seeded):
+    agent, fake = make_agent(db_seeded, [
+        resp(call("set_user_profile", "c1", year=3, enrollment="재학", degree="학부", school_member=True),
+             call("search_notices", "c2", categories=["공모전"])),
+        resp(final("AI 공모전입니다.", [("mock_site:9001", "AI 주제")])),
+    ])
+    r = agent.run(AgentSession(), "가상대학교 3학년 학부 재학생이야. 공모전 찾아줘")
+    assert r.usage["llm_calls"] == 2 and r.cards[0]["eligibility"]["verdict"] == "eligible"
+    search = next(t for t in r.trace if t.get("name") == "search_notices")
+    assert search["status"] == "ok"
+    assert "한 번의 응답에서 함께 요청" in fake.requests[0]["system"] and r.prompt_version == "agent-v3"

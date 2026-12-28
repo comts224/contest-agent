@@ -100,6 +100,8 @@
   하나일 때(요일이 없으면 31일 전~183일 후 범위에 하나일 때)만 확정하고 `field_status.apply_period.year_inferred`에
   근거를 남긴다. 여러 해석이 가능하거나 요일이 맞지 않으면 미확인으로 둔다.
 - 날짜 후보가 서로 다르면 필드를 비우고 `conflicts`에 기록한다(임의 선택 금지).
+- 날짜 역할을 확인한다(줄의 항목명·표의 행 머리·앞뒤 문맥·윗줄 제목). 작품 제출·심사·발표·행사·교육 일정과
+  역할을 확인하지 못한 날짜는 신청 기간으로 쓰지 않는다(`date_roles_rejected`). 신청서 제출은 신청, 작품 제출은 제출이다.
 - 공지에 failed·partial·unsupported·미다운로드 첨부가 하나라도 있으면 지원 자격·제출 서류를 `confirmed`로 두지 않는다.
 - 분류(`category`)는 수집한 사이트 분류를 쓰고 AI가 정하지 않는다.
 - 분석 결과가 없거나 분석 입력이 바뀐 공지만 호출한다. failed는 `--retry-failed`, 모델·프롬프트 변경은 `--outdated`,
@@ -122,9 +124,14 @@
   학과군 표(가상 데이터용)에 없는 학과는 unknown, 우대 조건은 판정 제외.
   개인 지원 자격과 팀 구성 요건을 구분해 표시하고, 팀 구성이 필수인데 확인하지 못했으면 최종 판정은 unknown(개인 자격 불충족이면 ineligible).
   같은 종류 대상(재학생 및 졸업생)은 합집합, 다른 조건은 AND, 다른 조건이 '또는'으로 이어지면 unknown.
+  제외·부정('4학년 제외', '휴학생 지원 불가')은 제외로, '휴학생도 가능'은 기본 대상에 더한 포함으로 해석한다.
+  어학 시험은 '및'=모두, '또는'=하나. 성적은 직전 학기만 비교하고 누적·범위 불명확은 unknown.
+  학과군·단과대학은 학과 표에 학과명이 정확히 있을 때만 판정한다. 해석 못 한 제외·부정 표현이 남은 항목은 단정하지 않는다.
   오래되거나 불완전한 분석(첨부 실패·부분·충돌)으로는 가능·불가를 단정하지 않는다.
 - 사용자 조건은 세션 메모리에만 둔다(회원가입·로그인·DB 저장 없음). `set_user_profile` 값은 사용자 발화에 근거가 있을 때만 받는다.
 - 기본 검색은 모집 중·상시·기간 미확인 공지. 마감·예정은 요청 시에만. 판단 불가 공지는 빼지 않고 표시한다.
+  검색 낱말은 기본 동의어(AI·인공지능, 공모전·경진대회 등)로 넓히되 사용자가 준 낱말은 모두 맞아야 한다.
+  답변 문장이 검색·조회 결과에 없는 공지를 언급하면 그 문장을 지운다.
   'N월에 신청 가능'(신청 기간 겹침 `open_from/to`)과 'N월 마감'(`deadline_from/to`)을 구분한다. 기간 조건만 있으면 상태 필터 대신 기간·기준 시각으로 거르고,
   범위 전체가 과거일 때만 마감 공지를 포함한다. 추천은 최대 10개, 전체 건수·표시 건수 안내는 코드가 만든다.
   결과 0건 검색 뒤 재검색은 질문당 1번(사용자가 말한 조건은 유지).
@@ -186,6 +193,8 @@ docker compose up -d postgres                            # DB 실행
 .venv\Scripts\python -m backend.extractor.run --dry-run   # 구조화 추출 대상·예상 비용(실제 호출은 --live)
 .venv\Scripts\python -m backend.agent.run --dry-run       # Agent 설정·호출 상한(실제 호출은 --live -m "질문")
 .venv\Scripts\python -m eval.agent.eligibility_eval       # 지원 판정 엔진 vs 정답(API 호출 없음)
+.venv\Scripts\python -m eval.agent.expression_eval --set dev|holdout   # 지원 자격 표현 평가(API 호출 없음)
+.venv\Scripts\python -m eval.extraction.date_roles_eval --db  # 날짜 역할 검증 평가 + 저장 근거 회귀(API 호출 없음)
 .venv\Scripts\python -m uvicorn backend.api.app:app --host 127.0.0.1 --port 8200   # 서비스 API(질문 API 실제 호출은 AGENT_LIVE=1)
 .venv\Scripts\python -m uvicorn mock_site.app:app --port 8100 --reload
 ```

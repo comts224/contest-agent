@@ -23,7 +23,7 @@ from typing import Any
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from backend.agent.answer import FinalAnswer, _digits, build_card, sanitize
+from backend.agent.answer import FinalAnswer, _digits, build_card, ground_mentions, sanitize
 from backend.agent.clock import ReferenceClock
 from backend.agent.profile import UserProfile
 from backend.agent.prompts import FINAL_DECLARATION, PROMPT_VERSION, build_system, wrap_tool_result
@@ -84,6 +84,11 @@ _COMPLETE_CLAIM = re.compile(r"모두|전부|전체|빠짐없이|모든")
 def _zero_searches(trace: list[dict[str, Any]]) -> int:
     return sum(1 for t in trace if t.get("name") == "search_notices" and t.get("status") == "ok"
                and t.get("summary", {}).get("total_matched") == 0)
+
+
+def _searched_ids(trace: list[dict[str, Any]]) -> set[str]:
+    return {i for t in trace if t.get("name") == "search_notices" and t.get("status") == "ok"
+            for i in t.get("summary", {}).get("notice_ids", [])}
 
 
 def _last_search(trace: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -259,7 +264,13 @@ class Agent:
                 trace: list[dict[str, Any]], usage: dict[str, int], model_name: str | None) -> AgentResult:
         cfg = self.config
         digits = set().union(*(_digits(x) for x in corpus))
-        message, removed = sanitize(final.message, digits)
+        titles = {v.key: v.notice.title for v in load_views(ctx.session, cfg.enabled_sources)}
+
+        def check(text: str) -> tuple[str, list[dict[str, str]]]:
+            t1, r1 = sanitize(text, digits)
+            t2, r2 = ground_mentions(t1, titles, sess.seen)  # 결과에 없는 공지를 언급한 문장 제거
+            return t2, r1 + r2
+        message, removed = check(final.message)
         dropped, cards, used = [], [], set()
         for r in final.recommendations:
             v = resolve(ctx.session, cfg.enabled_sources, r.notice_id)
@@ -269,22 +280,25 @@ class Agent:
             if v.key in used:
                 continue
             used.add(v.key)
-            reason, rm = sanitize(r.reason, digits)
+            reason, rm = check(r.reason)
             removed += rm
             cards.append(build_card(ctx, v, reason))
         follow = []
         for q in final.follow_up_questions:
-            q2, rm = sanitize(q, digits)
+            q2, rm = check(q)
             removed += rm
             if q2:
                 follow.append(q2)
         coverage = None
         last = _last_search(trace)
+        multi = False
         if last is not None:
             shown_ids = {c["notice_id"] for c in cards}
             complete = (last["total_matched"] == last["returned"] and set(last["notice_ids"]) <= shown_ids)
             coverage = {"total_matched": last["total_matched"], "shown": len(cards), "complete": complete}
-            if cards and not complete:  # 일부만 보여 주면서 '전체·모두'라고 안내하는 문장은 지운다
+            # 카드가 마지막 검색 밖(앞선 검색·조회)에서도 나왔으면 마지막 검색 건수로 '전체'를 말할 수 없다
+            multi = bool(cards) and not shown_ids <= set(last["notice_ids"])
+            if cards and (not complete or multi):  # 일부만 보여 주면서 '전체·모두'라고 안내하는 문장은 지운다
                 kept = []
                 for snt in re.split(r"(?<=[.!?。])\s+|\n+", message):
                     if snt.strip() and _COMPLETE_CLAIM.search(snt):
@@ -295,8 +309,13 @@ class Agent:
         if not message:
             message = "아래 카드의 공지 정보를 확인해 주세요." if cards else "조건에 맞는 공지를 찾지 못했습니다."
         if coverage and cards:
-            line = (f"검색 결과 {coverage['total_matched']}건을 모두 표시합니다." if coverage["complete"] else
-                    f"검색 결과 {coverage['total_matched']}건 중 {coverage['shown']}건을 표시합니다.")
+            if multi:
+                n_all = len(_searched_ids(trace) | {c["notice_id"] for c in cards})
+                line = f"검색·조회로 확인한 공지 {n_all}건 중 {coverage['shown']}건을 표시합니다."
+            elif coverage["complete"]:
+                line = f"검색 결과 {coverage['total_matched']}건을 모두 표시합니다."
+            else:
+                line = f"검색 결과 {coverage['total_matched']}건 중 {coverage['shown']}건을 표시합니다."
             message = f"{line}\n{message}"
         trace.append({"step": len(trace) + 1, "type": "final", "status": "ok",
                       "recommended": [c["notice_id"] for c in cards], "dropped_notice_ids": dropped,

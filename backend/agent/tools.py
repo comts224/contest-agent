@@ -253,20 +253,52 @@ def _base(ctx: ToolContext, views: list[NoticeView] | None = None) -> dict[str, 
             **({"mock_data": True, "mock_notice": "가상 데이터: 개발·시연용으로 창작한 공지"} if mock else {})}
 
 
+# 검색 동의어(기본 표현). 낱말 하나를 같은 뜻의 표현 중 하나라도 있으면 맞는 것으로 넓힐 뿐,
+# 사용자가 준 낱말을 지우거나 다른 조건으로 바꾸지 않는다(여러 낱말은 계속 모두 맞아야 함).
+SYNONYM_GROUPS: tuple[tuple[str, ...], ...] = (
+    ("ai", "인공지능"),
+    ("공모전", "경진대회", "공모", "챌린지", "콘테스트"),
+    ("장학", "장학금", "장학생"),
+    ("취업", "채용", "구직"),
+    ("인턴", "인턴십", "현장실습"),
+    ("소프트웨어", "sw"),
+    ("코딩", "프로그래밍"),
+    ("창업", "스타트업"),
+    ("해외", "글로벌"),
+    ("봉사", "자원봉사"),
+)
+
+
+def expand_term(term: str) -> tuple[str, ...]:
+    """낱말 → (원래 낱말, 동의어...). 동의어 표에 없으면 원래 낱말만."""
+    t = term.lower()
+    for g in SYNONYM_GROUPS:
+        if t in g:
+            return (t, *(x for x in g if x != t))
+    return (t,)
+
+
+def _contains(text: str, term: str) -> bool:
+    if re.fullmatch(r"[a-z0-9]+", term):  # 영문 약어(ai·sw)는 다른 영단어 속 글자와 섞이지 않게 경계를 본다
+        return re.search(rf"(?<![a-z]){re.escape(term)}(?![a-z])", text) is not None
+    return term in text
+
+
 def _kw_score(v: NoticeView, terms: list[str]) -> int:
     title = v.notice.title.lower()
     summary = ((v.meta.summary if v.meta else None) or "").lower()
     body = v.notice.body_text.lower()
     score = 0
     for t in terms:
-        if t in title:
+        variants = expand_term(t)
+        if any(_contains(title, x) for x in variants):
             score += 3
-        elif t in summary:
+        elif any(_contains(summary, x) for x in variants):
             score += 2
-        elif t in body:
+        elif any(_contains(body, x) for x in variants):
             score += 1
         else:
-            return 0  # 모든 낱말이 있어야 한다
+            return 0  # 모든 낱말(또는 그 동의어)이 있어야 한다
     return score
 
 

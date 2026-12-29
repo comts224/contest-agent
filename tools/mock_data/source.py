@@ -618,6 +618,62 @@ SCENARIO_UPDATED = {
 }
 
 
+# 시연용 '다음 날' 시나리오(MOCK_SCENARIO=day2). 기존 30건·updated 시나리오와 정답은 바꾸지 않는다.
+# - 1001: 신청 마감 연장. 본문과 공고문.pdf를 함께 고친다(첨부는 data/scenarios/day2_files/에 따로 둠).
+# - 1006: 지원 대상(휴학생 포함)과 제출 서류(기여 계획서) 추가.
+# - 1004: 조회수만 바뀜(중요 변경이 아님).
+# - 1033·1034: 신규 공지(1033은 평가 사용자 지원 가능, 1034는 대학원생 대상이라 불가).
+SCENARIO_DAY2 = {
+    "modified": {
+        1001: {
+            "title": "[가상][마감연장] 제3회 캠퍼스 AI 아이디어 공모전 참가자 모집",
+            "period": period(("2026-12-01", None), ("2027-01-16", "17:00"), "F1"),
+            "notes_prepend": ["접수 마감이 {d:2027-01-16} 17:00로 연장되었습니다."],
+            "day2_files": ["공고문.pdf"],
+        },
+        1006: {
+            "eligibility": ["컴퓨터공학·소프트웨어·인공지능 관련 학과 학부생 및 대학원생", "휴학생도 참가 가능", "개인 참가"],
+            "documents": ["참가 신청서(온라인 양식)", "GitHub 계정 주소", "기여 계획서(1쪽 이내)"],
+            "notes_prepend": ["휴학생도 참가할 수 있도록 지원 대상을 넓혔고, 기여 계획서 제출이 추가되었습니다."],
+        },
+        1004: {"views": 538},
+    },
+    "added": [
+        {
+            "id": 1033, "category": "공모전",
+            "title": "[가상] 캠퍼스 생성형 AI 해커톤 참가자 모집",
+            "department": "가상SW교육센터", "posted_at": "2026-12-28", "views": 5,
+            "intro": "생성형 AI로 캠퍼스 서비스를 하루 동안 만들어 보는 해커톤입니다.",
+            "period": period(("2026-12-28", None), ("2027-01-08", "18:00"), "F1"),
+            "eligibility": ["가상대학교 학부 재학생", "개인 또는 팀(최대 4명) 참가 가능"],
+            "eligibility_in": "body",
+            "documents": ["참가신청서(온라인 양식)", "서비스 아이디어 요약서(1쪽 이내)"],
+            "documents_in": "body",
+            "method": "가상 비교과 시스템에서 온라인 신청",
+            "capacity": "40팀", "notes": ["해커톤 일시: {d:2027-01-23} 10:00 ~ {d:2027-01-24} 10:00"],
+            "contact": contact("가상SW교육센터", "0133", "hackathon"),
+            "attachments": [],
+        },
+        {
+            "id": 1034, "category": "공모전",
+            "title": "[가상] 대학원생 AI 연구 논문 공모",
+            "department": "가상대학원지원팀", "posted_at": "2026-12-28", "views": 3,
+            "intro": "인공지능 분야 대학원생의 연구 논문을 공모합니다.",
+            "period": period(("2026-12-28", None), ("2027-01-22", "17:00"), "F2"),
+            "eligibility": ["가상대학교 대학원 재학생(석사·박사과정)"],
+            "eligibility_in": "body",
+            "documents": ["논문 원고(PDF)", "지도교수 추천서"],
+            "documents_in": "body",
+            "method": "이메일(gradpaper@example.com) 제출",
+            "capacity": None, "notes": [],
+            "contact": contact("가상대학원지원팀", "0134", "gradpaper"),
+            "attachments": [],
+        },
+    ],
+    "hidden": [1003],
+}
+
+
 # ───────────────────────── 지원 자격 정답(평가 전용) ─────────────────────────
 # 평가용 가상 사용자. 여기 적힌 것 외의 정보(평점, 어학성적, 소득분위, 동아리 소속 등)는 '알 수 없음'.
 PERSONAS = {
@@ -688,4 +744,16 @@ ELIGIBILITY = {
     # 변경 시나리오의 신규 공지
     1031: (cond(enrollment=["재학"], participation="개인 또는 팀", team_size="3명 이내"), E, "재학생 조건 충족"),
     1032: (cond(enrollment=["재학"]), E, "재학생 조건 충족"),
+    # day2 시나리오의 신규 공지
+    1033: (cond(enrollment=["재학"], degree="학부", participation="개인 또는 팀", team_size="최대 4명"),
+           E, "학부 재학생 조건 충족"),
+    1034: (cond(enrollment=["재학"], degree="대학원"), I, "대학원생 대상(학부생 불가)"),
+}
+
+
+# day2 시나리오에서 지원 조건이 바뀐 공지의 정답(평가 전용). 없는 공지는 ELIGIBILITY를 그대로 쓴다.
+ELIGIBILITY_DAY2 = {
+    1006: (cond(departments={"include": ["컴퓨터공학", "소프트웨어", "인공지능"]}, degree="학부 또는 대학원",
+                enrollment=["재학", "휴학"], participation="개인"),
+           E, "학과 조건(컴퓨터·AI 관련) 충족, 휴학생도 참가 가능"),
 }

@@ -5,7 +5,9 @@
 - source.py에서 corrupt=True인 첨부는 정상 PDF를 만든 뒤 뒷부분을 잘라 '손상 파일'로 저장한다.
   손상 여부는 파일 이름이나 서버 데이터에 드러나지 않고 eval/truth에만 기록된다.
 
-실행: .venv\\Scripts\\python -m tools.mock_data.attachments
+실행: .venv\\Scripts\\python -m tools.mock_data.attachments          # 기본·updated 시나리오 첨부(전체 재생성)
+      .venv\\Scripts\\python -m tools.mock_data.attachments --day2   # day2 시나리오에서 바뀐 첨부만
+                                                                   # (mock_site/data/scenarios/day2_files/, 기존 파일은 건드리지 않음)
 """
 
 from __future__ import annotations
@@ -15,11 +17,12 @@ import zipfile
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from tools.mock_data.build import expand_tokens, format_period
-from tools.mock_data.source import NOTICES, SCENARIO_UPDATED
+from tools.mock_data.build import apply_modification, expand_tokens, format_period
+from tools.mock_data.source import NOTICES, SCENARIO_DAY2, SCENARIO_UPDATED
 
 ROOT = Path(__file__).resolve().parents[2]
 FILES_DIR = ROOT / "mock_site" / "data" / "files"
+DAY2_FILES_DIR = ROOT / "mock_site" / "data" / "scenarios" / "day2_files"
 FONT_DIR = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
 DISCLAIMER = "[가상 문서] 개발·테스트용으로 창작한 문서이며 실제 대학·기관과 관계가 없습니다."
 
@@ -278,6 +281,32 @@ def generate() -> list[Path]:
     return written
 
 
+def generate_day2() -> list[Path]:
+    """day2 시나리오에서 내용이 바뀐 첨부만 따로 만든다(기존 files/의 바이트는 그대로 둔다)."""
+    by_id = {n["id"]: n for n in NOTICES}
+    written = []
+    for nid, mod in SCENARIO_DAY2["modified"].items():
+        names = mod.get("day2_files") or []
+        if not names:
+            continue
+        n = apply_modification(by_id[nid], mod)
+        for a in n["attachments"]:
+            if a["filename"] not in names:
+                continue
+            data = make_pdf(n, a) if a["type"] == "pdf" else make_hwpx(n, a)
+            path = DAY2_FILES_DIR / str(nid) / a["filename"]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            written.append(path)
+    return written
+
+
 if __name__ == "__main__":
+    import sys
+
+    if "--day2" in sys.argv[1:]:
+        for p in generate_day2():
+            print(f"{p.relative_to(ROOT)}  ({p.stat().st_size:,} bytes)")
+        raise SystemExit(0)
     for p in generate():
         print(f"{p.relative_to(ROOT)}  ({p.stat().st_size:,} bytes)")

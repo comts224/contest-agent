@@ -118,7 +118,7 @@ def test_agent_uses_only_db_and_llm_layers():
     """Agent(서비스 계층)는 DB·공용 LLM 계층만 쓴다. 수집기·파서·추출기·정답·가상 원본을 참조하지 않는다."""
     agent = BACKEND / "agent"
     banned_imports = re.compile(r"^\s*(from|import)\s+(mock_site|eval|tools|backend\.collector|backend\.parser|"
-                                r"backend\.extractor)(\.|\s|$)", re.M)
+                                r"backend\.extractor|backend\.refresh|backend\.changes\.(detect|snapshot))(\.|\s|$)", re.M)
     files = list(agent.rglob("*.py"))
     assert files
     for path in files:
@@ -159,7 +159,7 @@ def test_api_uses_only_service_layers_and_has_no_writes():
     """서비스 API는 Agent·DB(읽기 전용)·설정·LLM만 쓴다. 수집기·파서·추출기·정답을 참조하지 않고 쓰기·임의 SQL이 없다."""
     api = BACKEND / "api"
     banned_imports = re.compile(r"^\s*(from|import)\s+(mock_site|eval|tools|backend\.collector|backend\.parser|"
-                                r"backend\.extractor)(\.|\s|$)", re.M)
+                                r"backend\.extractor|backend\.refresh|backend\.changes\.(detect|snapshot))(\.|\s|$)", re.M)
     banned = re.compile(r"(?<![.\w])(insert|update|delete)\s*\(|\b(session|db|s)\.(add|add_all|delete|merge|commit|flush)\(|"
                         r"\btext\s*\(|\.execute\(|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|DROP\s+|ALTER\s+|TRUNCATE",
                         re.I)
@@ -174,3 +174,19 @@ def test_api_uses_only_service_layers_and_has_no_writes():
             assert not banned.search(line.split("#", 1)[0]), (path.name, i, line)
     app_src = (api / "app.py").read_text(encoding="utf-8")
     assert "from backend.db.session import readonly_session as session_provider" in app_src
+
+
+def test_change_layers_direction():
+    """변경 감지(쓰기)는 서비스 계층을 import하지 않고, 통합 갱신만 쓰기 계층을 잇는다.
+    Agent·API는 순수 함수인 backend.changes.signals만 쓸 수 있다(위 두 테스트에서 detect·snapshot·refresh import 금지)."""
+    service = re.compile(r"^\s*(from|import)\s+(backend\.agent|backend\.api|eval|tools|mock_site)(\.|\s|$)", re.M)
+    for pkg in ("changes", "refresh"):
+        files = list((BACKEND / pkg).rglob("*.py"))
+        assert files
+        for path in files:
+            src = path.read_text(encoding="utf-8")
+            assert not service.search(src), path.name
+            for t in ("mock_notices_truth", "eval/truth", "tools/mock_data", "mock_site/data"):
+                assert t not in src, (path.name, t)
+    signals = (BACKEND / "changes" / "signals.py").read_text(encoding="utf-8")
+    assert not re.search(r"^\s*(from|import)\s+(sqlalchemy|backend\.db)", signals, re.M)

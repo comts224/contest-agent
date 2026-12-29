@@ -62,3 +62,17 @@ def test_updated_scenario(store_updated):
     assert "[마감연장]" in store_updated.get(1001).title
     assert "60명" in store_updated.get(1014).body_text
     assert len(ids) == 31
+
+
+def test_day2_scenario_changes_and_attachment_override(store):
+    day2 = NoticeStore(DATA_DIR, "day2")
+    ids = [n.id for n in day2.listed()]
+    assert 1033 in ids and 1034 in ids and 1003 not in ids and 1031 not in ids and len(ids) == 31
+    assert "2027. 1. 16." in day2.get(1001).body_text
+    assert "휴학생도 참가 가능" in day2.get(1006).body_text and "기여 계획서" in day2.get(1006).body_text
+    assert day2.get(1004).views != store.get(1004).views and day2.get(1004).body_html == store.get(1004).body_html
+    # 바뀐 첨부만 시나리오 폴더에서, 나머지는 기본 files/에서 제공
+    p_new, p_base = day2.attachment_path(1001, "공고문.pdf"), store.attachment_path(1001, "공고문.pdf")
+    assert p_new != p_base and p_new.read_bytes() != p_base.read_bytes() and "day2_files" in str(p_new)
+    assert day2.attachment_path(1001, "참가신청서.hwpx") == store.attachment_path(1001, "참가신청서.hwpx")
+    assert day2.attachment_path(1001, "../../notices.json") is None

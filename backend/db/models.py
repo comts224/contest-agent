@@ -35,6 +35,9 @@ APPLY_TYPES = ("period", "rolling", "unknown")
 INFO_SOURCES = ("body", "attachment", "unknown")
 EXTRACTION_STATUSES = ("ok", "partial", "failed")
 CRAWL_STATUSES = ("running", "succeeded", "partial", "failed")
+REFRESH_STATUSES = ("running", "ok", "partial", "failed", "stopped")
+REFRESH_TRIGGERS = ("manual", "scheduled", "baseline")
+CHANGE_TYPES = ("new", "updated")
 SHA256_RE = "^[0-9a-f]{64}$"
 
 
@@ -226,3 +229,79 @@ class CrawlRun(Base):
     notices_unchanged: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     attachments_downloaded: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     errors: Mapped[list[Any]] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
+
+
+class RefreshRun(Base):
+    """통합 갱신(수집→파싱→추출→변경 감지) 실행 기록."""
+
+    __tablename__ = "refresh_runs"
+    __table_args__ = (
+        CheckConstraint(_in("status", REFRESH_STATUSES), name="status"),
+        CheckConstraint(_in("trigger", REFRESH_TRIGGERS), name="trigger"),
+        CheckConstraint("status = 'running' OR finished_at IS NOT NULL", name="finished_when_done"),
+        CheckConstraint("finished_at IS NULL OR finished_at >= started_at", name="time_order"),
+        CheckConstraint("gemini_calls >= 0", name="gemini_calls_nonneg"),
+        CheckConstraint("jsonb_typeof(steps) = 'object'", name="steps_object"),
+        Index("ix_refresh_runs_started_at", text("started_at DESC")),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default="running")
+    trigger: Mapped[str] = mapped_column(Text, nullable=False)
+    live: Mapped[bool] = mapped_column(Boolean, nullable=False)  # Gemini 호출 허용 여부
+    steps: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    gemini_calls: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    error: Mapped[str | None] = mapped_column(Text)  # 정제한 요약만(입력값·비밀 값 없음)
+
+
+class NoticeSnapshot(Base):
+    """공지별 중요 항목의 직전 값(변경 비교 기준, 공지당 1행).
+
+    snapshot: {"version", "fields": {항목: {"value", "verified", "pending"?}}, ...}. 확인된 값은 불완전한 분석으로
+    덮어쓰지 않는다. revision은 snapshot이 바뀔 때마다 1씩 오른다(같은 변경의 중복 기록 방지와 재발생 구분에 사용).
+    """
+
+    __tablename__ = "notice_snapshots"
+    __table_args__ = (
+        CheckConstraint(f"snapshot_hash ~ '{SHA256_RE}'", name="snapshot_hash_format"),
+        CheckConstraint("revision >= 1", name="revision_positive"),
+        CheckConstraint("jsonb_typeof(snapshot) = 'object'", name="snapshot_object"),
+    )
+
+    notice_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("notices.id", ondelete="CASCADE"),
+                                           primary_key=True)
+    snapshot: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    snapshot_version: Mapped[str] = mapped_column(Text, nullable=False)
+    snapshot_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
+    analysis_input_hash: Mapped[str | None] = mapped_column(String(64))
+    taken_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)   # 처음 만든 시각
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    refresh_run_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("refresh_runs.id", ondelete="SET NULL"))
+
+
+class NoticeChange(Base):
+    """중요 변경 기록(새 소식의 원천). 신규 공지는 change_type='new'로 1번만 기록한다."""
+
+    __tablename__ = "notice_changes"
+    __table_args__ = (
+        CheckConstraint(_in("change_type", CHANGE_TYPES), name="change_type"),
+        CheckConstraint("jsonb_typeof(changes) = 'array'", name="changes_array"),
+        CheckConstraint("change_type = 'new' OR jsonb_array_length(changes) > 0", name="updated_has_changes"),
+        CheckConstraint(f"fingerprint ~ '{SHA256_RE}'", name="fingerprint_format"),
+        UniqueConstraint("notice_id", "fingerprint"),
+        Index("ix_notice_changes_detected_at", "detected_at"),
+        Index("ix_notice_changes_notice_id_id", "notice_id", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    notice_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("notices.id", ondelete="CASCADE"), nullable=False)
+    refresh_run_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("refresh_runs.id", ondelete="SET NULL"))
+    detected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    change_type: Mapped[str] = mapped_column(Text, nullable=False)
+    changes: Mapped[list[Any]] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
+    verified: Mapped[bool] = mapped_column(Boolean, nullable=False)  # 모든 변경 값이 최신·확정 분석에서 나왔는지
+    fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    revision_before: Mapped[int | None] = mapped_column(Integer)

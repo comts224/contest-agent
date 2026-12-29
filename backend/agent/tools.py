@@ -302,6 +302,11 @@ def _kw_score(v: NoticeView, terms: list[str]) -> int:
     return score
 
 
+def keyword_score(v: NoticeView, terms: list[str]) -> int:
+    """검색 도구와 같은 낱말 규칙(새 소식 필터에서 재사용). 0이면 맞지 않음."""
+    return _kw_score(v, terms)
+
+
 _ORDER = {"open": 0, "rolling": 1, "upcoming": 2, "unknown_period": 3, "closed": 4}
 
 

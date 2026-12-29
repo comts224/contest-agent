@@ -90,6 +90,13 @@ def collector_settings() -> CollectorSettings:
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 
 
+def llm_usage_dir() -> Path:
+    """Gemini 호출 기록(상한 계산) 폴더. LLM_USAGE_DIR가 없으면 STORAGE_DIR.
+    시연 DB처럼 첨부 저장소를 따로 쓸 때도 이 값을 같게 두어 전체 호출 상한이 하나로 계산되게 한다."""
+    v = os.environ.get("LLM_USAGE_DIR")
+    return Path(v) if v else collector_settings().storage_dir
+
+
 @dataclass(frozen=True)
 class GeminiSettings:
     """Gemini 구조화 추출 설정(.env).
@@ -124,7 +131,7 @@ def gemini_settings() -> GeminiSettings:
         min_interval=float(os.environ.get("GEMINI_MIN_INTERVAL", "4.5")),
         max_calls_per_run=int(os.environ.get("GEMINI_MAX_CALLS_PER_RUN", "40")),
         call_budget=int(os.environ.get("GEMINI_CALL_BUDGET", "100")),
-        usage_log=collector_settings().storage_dir / "llm_calls.jsonl",
+        usage_log=llm_usage_dir() / "llm_calls.jsonl",
     )
 
 
@@ -185,7 +192,7 @@ def agent_settings() -> AgentSettings:
         max_tool_calls_per_turn=int(os.environ.get("AGENT_MAX_TOOL_CALLS_PER_TURN", "8")),
         max_calls_per_run=int(os.environ.get("AGENT_MAX_CALLS_PER_RUN", "40")),
         call_budget=int(os.environ.get("AGENT_CALL_BUDGET", "80")),
-        usage_log=collector_settings().storage_dir / "agent_calls.jsonl",
+        usage_log=llm_usage_dir() / "agent_calls.jsonl",
         clock_mode=mode,
         reference_date=os.environ.get("REFERENCE_DATE") or DEFAULT_REFERENCE_DATE,
         reference_time=os.environ.get("REFERENCE_TIME") or DEFAULT_REFERENCE_TIME,

@@ -1,7 +1,7 @@
 """가상 공지 샌드박스 서버 (개발·테스트 전용).
 
 실행: .venv\\Scripts\\python -m uvicorn mock_site.app:app --port 8100 --reload
-환경 변수: MOCK_SCENARIO=base|updated, MOCK_CRAWL_DELAY=초(기본 1), MOCK_DATA_DIR=(선택)
+환경 변수: MOCK_SCENARIO=base|updated|day2, MOCK_CRAWL_DELAY=초(기본 1), MOCK_DATA_DIR=(선택)
 """
 
 from __future__ import annotations

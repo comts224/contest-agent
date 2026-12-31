@@ -17,7 +17,7 @@ from sqlalchemy import func, select
 
 from backend.agent.answer import build_card
 from backend.agent.calendar import PERIOD_CONFLICT_FIELDS
-from backend.agent.tools import ToolContext, analysis_state, keyword_score, load_views
+from backend.agent.tools import ToolContext, analysis_state, category_of, keyword_score, load_views
 from backend.changes.signals import detect_cancellation
 from backend.db.models import Notice, NoticeChange, NoticeSnapshot, RefreshRun
 
@@ -59,7 +59,7 @@ def get_updates(ctx: ToolContext, *, real_now: datetime, after: int | None = Non
     terms = [t.lower() for t in (keywords or "").split() if t]
 
     def wanted(v) -> bool:
-        if categories and (v.meta.category if v.meta else "기타") not in categories:
+        if categories and category_of(v) not in categories:
             return False
         return keyword_score(v, terms) > 0 if terms else True
 

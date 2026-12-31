@@ -32,6 +32,32 @@ from backend.llm.client import LLMError
 
 HISTORY_TURNS = 4
 ALL_DECLARATIONS = TOOL_DECLARATIONS + [FINAL_DECLARATION]
+# 결과가 사용자 조건에 따라 달라지는 도구(지원 판정 포함). 조건이 바뀌면 같은 입력이라도 다시 실행하고,
+# 이전 조건으로 얻은 결과는 대화 기록에서 '이전 조건 기준(무효)'으로 바꿔 모델에 넘긴다.
+ELIG_NOTE = "지원 가능 여부는 각 공지 카드의 판정(규칙 엔진 결과)을 확인해 주세요."
+PROFILE_DEPENDENT = ("check_eligibility", "search_notices", "get_notice_detail")
+
+
+def profile_sig(profile: UserProfile) -> str:
+    return profile.model_dump_json(exclude_none=True, exclude_defaults=True)
+
+
+def mark_stale(entries: list[dict[str, Any]], profile: UserProfile) -> list[dict[str, Any]]:
+    """다른 사용자 조건으로 얻은 도구 결과를 '이전 조건 기준(무효)'으로 바꾼 사본(원본 기록은 그대로)."""
+    sig = profile_sig(profile)
+    out = []
+    for h in entries:
+        if h["role"] == "tool" and any(r.get("profile_sig") not in (None, sig) for r in h["results"]):
+            h = {**h, "results": [_stale_result(r) if r.get("profile_sig") not in (None, sig) else r
+                                  for r in h["results"]]}
+        out.append(h)
+    return out
+
+
+def _stale_result(r: dict[str, Any]) -> dict[str, Any]:
+    return {"id": r.get("id"), "name": r["name"], "response": wrap_tool_result({
+        "stale_profile": True,
+        "message": "이전 사용자 조건으로 얻은 결과라 지금은 쓸 수 없음(조건이 바뀜). 지원 판정·검색이 필요하면 도구를 다시 호출하세요."})}
 
 
 @dataclass
@@ -44,8 +70,9 @@ class AgentSession:
     user_texts: list[str] = field(default_factory=list)
     seen: set[str] = field(default_factory=set)
 
-    def history(self) -> list[dict[str, Any]]:
-        return [h for t in self.turns[-HISTORY_TURNS:] for h in t]
+    def history(self, profile: UserProfile | None = None) -> list[dict[str, Any]]:
+        """최근 대화 기록. 지금(profile)과 다른 사용자 조건으로 얻은 도구 결과(지원 판정 등)는 무효 표시로 바꾼다."""
+        return mark_stale([h for t in self.turns[-HISTORY_TURNS:] for h in t], profile or self.profile)
 
 
 @dataclass
@@ -184,7 +211,7 @@ class Agent:
                                       mock=mock, profile_fields=ctx.profile.provided())
                 started = self.mono()
                 try:
-                    resp = self.client.chat(system, sess.history() + turn, ALL_DECLARATIONS,
+                    resp = self.client.chat(system, sess.history(ctx.profile) + mark_stale(turn, ctx.profile), ALL_DECLARATIONS,
                                             allowed=["final_answer"] if force_final else None, deadline=deadline)
                 except LLMError as e:
                     usage["llm_calls"] += 1
@@ -242,6 +269,8 @@ class Agent:
         cfg = self.config
         started = self.mono()
         key = c.name + ":" + json.dumps(c.args or {}, ensure_ascii=False, sort_keys=True)
+        if c.name in PROFILE_DEPENDENT:  # 사용자 조건이 바뀌면 같은 입력이라도 다른 호출이다(이전 판정 재사용 금지)
+            key += "|" + profile_sig(ctx.profile)
         entry: dict[str, Any] = {"step": len(trace) + 1, "type": "tool", "name": c.name}
         if self.mono() >= deadline:
             result, clean = {"error": "turn_timeout"}, None
@@ -272,7 +301,10 @@ class Agent:
         if "error" not in result:
             corpus.append(json.dumps(result, ensure_ascii=False, default=str))
             sess.seen |= _ids_in(result)
-        return {"id": c.id, "name": c.name, "response": wrap_tool_result(result)}
+        out = {"id": c.id, "name": c.name, "response": wrap_tool_result(result)}
+        if c.name in PROFILE_DEPENDENT:
+            out["profile_sig"] = profile_sig(ctx.profile)  # 어떤 사용자 조건으로 얻은 결과인지(모델에는 보내지 않음)
+        return out
 
     def _finish(self, ctx: ToolContext, sess: AgentSession, final: FinalAnswer, corpus: list[str],
                 trace: list[dict[str, Any]], usage: dict[str, int], model_name: str | None) -> AgentResult:
@@ -301,6 +333,9 @@ class Agent:
             t2, r2 = ground_mentions(t1, titles, sess.seen)  # 결과에 없는 공지를 언급한 문장 제거
             return t2, r1 + r2
         message, removed = check(final.message)
+        if cards and any(r["why"].startswith("지원 가능 여부 단정") for r in removed):
+            # 판정을 단정한 문장을 지운 자리에는 코드가 만든 안내만 넣는다(LLM 문장은 엔진 판정을 대신하지 못함)
+            message = (message + " " + ELIG_NOTE).strip()
         for card, raw in zip(cards, reasons):
             reason, rm = check(raw)
             removed += rm

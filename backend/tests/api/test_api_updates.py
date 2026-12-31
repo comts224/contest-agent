@@ -163,3 +163,19 @@ def test_updates_filters_and_hide_ineligible_keeps_unknown(client):
     assert {x["notice_id"] for x in only["items"]} == {"mock_site:9002"}
     assert c.get("/api/updates?categories=없는분류").status_code == 422
     assert c.get("/api/updates?days=0").status_code == 422
+
+
+def test_updates_category_filter_uses_site_category_for_unanalyzed_notice(client):
+    """PR #1 리뷰 7: 아직 분석하지 않은 신규 공지도 수집한 사이트 분류로 거른다('기타'로 빠지지 않음)."""
+    c, db = client
+    t0 = datetime.now(KST) - timedelta(hours=2)
+    detect(db, t0)
+    upsert_notice(db, source="mock_site", source_id="9051", url="http://localhost:8100/notices/9051",
+                  title="[가상] 분석 전 해커톤", body_html="<p>b</p>", body_text="b", site_category="공모전",
+                  now=t0 + timedelta(minutes=30))
+    detect(db, t0 + timedelta(hours=1))
+    contest = {x["notice_id"]: x for x in c.get("/api/updates?categories=공모전").json()["items"]}
+    assert contest["mock_site:9051"]["kinds"] == ["new"]
+    assert contest["mock_site:9051"]["card"]["category"] == "공모전"
+    others = {x["notice_id"] for x in c.get("/api/updates?categories=기타").json()["items"]}
+    assert "mock_site:9051" not in others

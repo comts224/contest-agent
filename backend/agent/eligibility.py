@@ -31,7 +31,7 @@ from backend.agent.departments import (MOCK_TABLE_NOTE, college_of_department, g
                                        known_college)
 from backend.agent.profile import FIELD_LABELS, UserProfile
 
-ENGINE_VERSION = "elig-r4"
+ENGINE_VERSION = "elig-r5"
 
 PASS, FAIL, UNKNOWN, UNCONFIRMED, INFO = "pass", "fail", "unknown", "unconfirmed", "info"
 TEAM_KINDS = ("team", "team_year")
@@ -91,7 +91,7 @@ class EligibilityResult:
 
 # ── 항목 해석 ────────────────────────────────────────────────────────────────
 
-_POP = r"(?:재학생|휴학생|졸업\s*예정자|졸업생|교직원|학부생|대학원생)"
+_POP = r"(?:재학생|휴학생|졸업\s*예정자|졸업생|수료생|교직원|학부생|대학원생)"
 _SEP = r"\s*(?:,|·|및|또는|혹은|이나|와|과|/)\s*"
 _POPLIST = rf"{_POP}(?:{_SEP}{_POP})*"
 # 제외·부정 표현: '제외', '불가', '할 수 없음', '대상에서 제외' 등
@@ -101,16 +101,16 @@ _NEG = (r"(?:(?:지원|신청|참가|참여|응모)\s*)?(?:대상\s*에서\s*)?"
 _YEARLIST = r"(?<!\d)\d\s*(?:학년)?(?:\s*(?:,|·|및|또는|와|과|/)\s*\d\s*(?:학년)?)*\s*학년"
 _FILLER = {"및", "또는", "구성된", "중", "이상", "이내", "가능", "참가", "보유", "자", "학생", "대상", "해당", "등",
            "이수", "소속", "팀", "개인", "명", "으로", "로", "만", "포함", "모두", "소지자", "보유자", "소지", "기준",
-           "참여", "신청", "응모"}
+           "참여", "신청", "응모", "단", "다만", "에", "인", "의", "중", "중인", "을", "를", "은", "는", "이", "가", "로", "인자", "자로"}
 _PARTICLE = re.compile(r"(으로|로|은|는|이|가|을|를|의|에|과|와|만)$")
 # 해석하지 못하고 남으면 항목 전체를 판단 불가로 돌리는 표현(제외·부정·예외·포함) — 잘못 해석한 채 확정하지 않기 위함
 _MODIFIER = re.compile(r"제외|불가|없|못|않|아닌|금지|예외|단,|다만|포함|가능|이외|외에|한함|한정")
 _LANG = r"(TOEIC|토익|TOEFL|토플|IELTS|OPIc|오픽|TEPS|텝스)"
 _LANG_NORM = {"토익": "TOEIC", "토플": "TOEFL", "오픽": "OPIC", "텝스": "TEPS"}
-_LANG_TERM = rf"{_LANG}\s*(\d+(?:\.\d+)?|[A-Za-z]{{1,3}}\d?)\s*점?\s*(?:이상)?"
+_LANG_TERM = rf"{_LANG}(?:\s*(?:iBT|IBT|PBT|CBT))?\s*(\d+(?:\.\d+)?|[A-Za-z]{{1,3}}\d?)\s*점?\s*(?:이상)?"
 _AND_WORDS = {"및", "와", "과", "그리고", ","}
 _OR_WORDS = {"또는", "혹은", "/", "이나"}
-_POP_ENROLL = {"재학생": "재학", "휴학생": "휴학", "졸업생": "졸업", "교직원": "교직원", "졸업예정자": "졸업예정"}
+_POP_ENROLL = {"재학생": "재학", "휴학생": "휴학", "졸업생": "졸업", "교직원": "교직원", "졸업예정자": "졸업예정", "수료생": "수료"}
 # 우대·가산점·우선 선발 표시(필수 조건이 아님)
 _PREF_MARK = (r"(?:을|를|은|는|이|가|에게|에|도)?\s*(?:우대(?:함|합니다|하며|하고)?|우선\s*(?:선발|선정|고려|배정)(?:함|합니다)?"
               r"|가산점(?:\s*(?:부여|있음|적용))?(?:함|합니다)?|가점(?:\s*(?:부여|있음|적용))?(?:함|합니다)?)")
@@ -144,7 +144,7 @@ def parse_item(text: str, school_names: tuple[str, ...]) -> ParsedItem:
     prefs: list[str] = []
     enroll: dict[str, Any] = {"allowed": set(), "excluded": set(), "also": set(), "listed": set(),
                               "generic_student": False}
-    degrees: dict[str, set[str]] = {"allowed": set(), "excluded": set()}
+    degrees: dict[str, set[str]] = {"allowed": set(), "excluded": set()}  # levels: 석사·박사 중 하나만 특정
     unresolved: list[str] = []
     school_re = "|".join(re.escape(n) for n in school_names)
 
@@ -171,7 +171,8 @@ def parse_item(text: str, school_names: tuple[str, ...]) -> ParsedItem:
     t = sub(r"^\s*(?:우대|가산점|가점)\s*(?:사항|조건|대상|기준)?\s*[:：]\s*(.+)$",
             lambda m: prefs.append(m.group(1).strip() + " (우대)"), t)
     t = re.sub(rf"\(([^()]*?)\s*({_PREF_MARK})\s*\)", lambda m: _pref(m.group(1), m.group(2)), t)
-    t = re.sub(rf"(?:^|(?<=[,;:]))([^,;:()]*?)\s*({_PREF_MARK})", lambda m: _pref(m.group(1), m.group(2)), t)
+    t = re.sub(rf"(?:^|(?<=[,;:]))((?:[^,;:()]|\([^()]*\))*?)\s*({_PREF_MARK})", lambda m: _pref(m.group(1), m.group(2)), t)
+    t = sub(r"(?:에\s*)?(?:한함|한정함?|한하여|한한다|한합니다)", lambda m: None, t)
     # 2) 제한 없음 표현
     t = sub(r"(?:전공|학과)\s*(?:무관|불문|제한\s*없(?:음|이)|구분\s*없(?:음|이)|관계\s*없(?:음|이)|에\s*관계\s*없이)"
             r"|(?:전|모든)\s*(?:학과|전공)",
@@ -191,6 +192,11 @@ def parse_item(text: str, school_names: tuple[str, ...]) -> ParsedItem:
         enroll["allowed"].add("졸업")  # '졸업 후 N년 이내'는 졸업생 대상(재학생이 함께 적혀 있으면 합집합)
     t = sub(r"(\d{4})\s*년\s*(\d{1,2})\s*월\s*(?:이전|까지)\s*졸업\s*\(?\s*예정\s*\)?\s*자?", _before, t)
     t = sub(r"졸업\s*후\s*(\d+)\s*년\s*이내(?:인\s*자)?", _within, t)
+
+    def _exact(m):
+        grad["exact"] = (int(m.group(1)), int(m.group(2)))
+        enroll["allowed"].update({"졸업", "졸업예정"} if m.group(3) else {"졸업예정"})
+    t = sub(r"(\d{4})\s*년\s*(\d{1,2})\s*월\s*졸업\s*(\(\s*예정\s*\)\s*자|예정\s*자?)", _exact, t)
     # 4) 팀·참가 형태
     t = sub(r"팀원\s*중\s*(\d+)\s*명\s*이상은?\s*(\d)\s*학년\s*이상",
             lambda m: reqs.append(Req("team_year", {"min": int(m.group(2)), "role": "member"}, m.group(0))), t)
@@ -201,7 +207,7 @@ def parse_item(text: str, school_names: tuple[str, ...]) -> ParsedItem:
             reqs.append(Req("school", {}, m.group(0))),
             reqs.append(Req("team", {"note": "팀원 전원이 본교 소속이어야 함"}, m.group(0))))[0], t)
     t = sub(r"개인\s*참가만\s*가능", lambda m: reqs.append(Req("info", {"note": "개인 참가만 가능"}, m.group(0))), t)
-    t = sub(r"개인\s*또는\s*(?:(\d+)\s*명\s*이내\s*)?팀(?:\s*\(\s*최대\s*(\d+)\s*명\s*\))?", lambda m: reqs.append(
+    t = sub(r"개인\s*또는\s*(?:(\d+)\s*(?:명|인)\s*이내\s*)?팀(?:\s*\(\s*최대\s*(\d+)\s*(?:명|인)\s*\))?", lambda m: reqs.append(
         Req("info", {"note": "개인 또는 팀 참가 가능" + (f"(팀은 최대 {m.group(1) or m.group(2)}명)"
                                                    if (m.group(1) or m.group(2)) else "")}, m.group(0))), t)
     t = sub(r"(\d+)\s*~\s*(\d+)\s*명\s*으로\s*구성된\s*팀", lambda m: reqs.append(
@@ -302,6 +308,14 @@ def parse_item(text: str, school_names: tuple[str, ...]) -> ParsedItem:
         enroll["allowed"].update({"교직원", "재학"})
         enroll["generic_student"] = True
     t = sub(r"교직원\s*(?:및|과|와|,|·|또는)\s*(?:재학\s*)?학생(?!회)|(?<![가-힣])학생\s*(?:및|과|와|,|·|또는)\s*교직원", _staff_students, t)
+    _plain_q = {"본교", "및", "또는", "혹은", "단", "다만", "모든", "전체", *school_names}
+
+    def _qualified_neg(m):
+        if m.group(1) in _plain_q:
+            return m.group(0)
+        unresolved.append(f"단서가 붙은 제외 대상({m.group(1)} {m.group(2)})은 범위를 확인할 수 없음")
+        return None
+    t = sub(rf"([가-힣]{{2,}})\s+({_POPLIST})\s*(?:은|는|의)?\s*{_NEG}", _qualified_neg, t)
     t = sub(rf"({_POPLIST})\s*(?:은|는|의)?\s*{_NEG}", lambda m: add_pops(_pops(m.group(1)), "excluded"), t)
     t = sub(rf"\(\s*({_POPLIST})\s*포함\s*\)", lambda m: add_pops(_pops(m.group(1)), "also"), t)
     t = sub(rf"({_POPLIST})\s*도\s*(?:(?:지원|신청|참가|참여|응모)\s*)?가능(?:함|합니다)?",
@@ -311,7 +325,12 @@ def parse_item(text: str, school_names: tuple[str, ...]) -> ParsedItem:
     t = sub(r"만\s*(?:지원|신청|참가|참여|응모)\s*가능(?:함|합니다)?|(?:지원|신청|참가|참여|응모)\s*가능(?:함|합니다)?",
             lambda m: None, t)
     t = sub(rf"{_POP}\s*또는\s*{_POP}", lambda m: m.group(0).replace("또는", " 및 "), t)
-    t = sub(r"석사\s*·\s*박사\s*과정|석사\s*과정|박사\s*과정|대학원생|대학원", lambda m: degrees["allowed"].add("대학원"), t)
+    def _grad_level(m):
+        degrees["allowed"].add("대학원")
+        word = re.sub(r"\s+", "", m.group(0))
+        if word.startswith(("석사과정", "박사과정")) and "·" not in word:
+            degrees.setdefault("levels", set()).add(word[:2])
+    t = sub(r"석사\s*·\s*박사\s*과정|석사\s*과정|박사\s*과정|대학원생|대학원", _grad_level, t)
     t = sub(r"학부생|학부", lambda m: degrees["allowed"].add("학부"), t)
     t = sub(r"졸업\s*\(\s*예정\s*\)\s*자", lambda m: enroll["allowed"].update({"졸업", "졸업예정"}), t)
     t = sub(r"졸업\s*예정자", lambda m: enroll["allowed"].add("졸업예정"), t)
@@ -336,7 +355,8 @@ def parse_item(text: str, school_names: tuple[str, ...]) -> ParsedItem:
                                        "inclusion_only": inclusion_only,
                                        "generic_student": enroll["generic_student"]}, "재학 상태"))
     if degrees["allowed"] or degrees["excluded"]:
-        reqs.append(Req("degree", {"allowed": degrees["allowed"], "excluded": degrees["excluded"]}, "학위 과정"))
+        reqs.append(Req("degree", {"allowed": degrees["allowed"], "excluded": degrees["excluded"],
+                                   "levels": degrees.get("levels", set())}, "학위 과정"))
 
     # 9) 해석하지 못한 나머지 → '확인할 수 없는 조건'. 숫자가 남아도 버리지 않는다(조건 누락 방지).
     toks = []
@@ -348,7 +368,7 @@ def parse_item(text: str, school_names: tuple[str, ...]) -> ParsedItem:
     ambiguous = None
     if leftover:
         reqs.append(Req("other", {"leftover": leftover}, _norm(text)))
-        if _MODIFIER.search(leftover):
+        if _MODIFIER.search(leftover) or _MODIFIER.search(t):
             unresolved.append(f"제외·부정·예외 표현을 해석하지 못함({leftover})")
     kinds = {r.kind for r in reqs if r.kind not in ("school", "info", "no_limit")}
     if _OR_RE.search(t) and len(kinds) >= 2:
@@ -386,6 +406,8 @@ def _check(req: Req, item: ParsedItem, p: UserProfile, ref: date, source: str | 
             cond += f" / {d['before'][0]}년 {d['before'][1]}월 이전 졸업(예정)"
         if d.get("within_years"):
             cond += f" / 졸업 후 {d['within_years']}년 이내"
+        if d.get("exact"):
+            cond += f" / {d['exact'][0]}년 {d['exact'][1]}월 졸업(예정)"
         e = p.enrollment
         if e is None:
             return mk(cond, UNKNOWN, "재학 상태를 알려주지 않음", ["enrollment"])
@@ -421,6 +443,11 @@ def _check(req: Req, item: ParsedItem, p: UserProfile, ref: date, source: str | 
         if d.get("inclusion_only"):
             return mk(cond, UNKNOWN, "추가로 가능한 대상만 적혀 있어 기본 대상인지 확인할 수 없음",
                       [f"조건 확인: {item.text}"], e)
+        if d.get("exact") and (e in ("재학", "휴학") and "졸업예정" in allowed or e == "졸업" and "졸업" in allowed):
+            if grad_i is None:
+                return mk(cond, UNKNOWN, "졸업(예정) 시기를 알려주지 않음(학년으로 추정하지 않음)", ["graduation"], e)
+            ok = grad_i == _ym_to_int(*d["exact"])
+            return mk(cond, PASS if ok else FAIL, f"졸업(예정) 시기 {p.graduation}", uv=f"{e}({p.graduation})")
         if e in ("재학", "휴학") and "졸업예정" in allowed:
             if not d.get("before"):
                 return mk(cond, UNKNOWN, "졸업예정자 범위가 명시되지 않아 판단할 수 없음", ["graduation"], e)
@@ -441,6 +468,11 @@ def _check(req: Req, item: ParsedItem, p: UserProfile, ref: date, source: str | 
             return mk(cond, FAIL, f"{p.degree} 과정은 제외 대상", uv=p.degree)
         if not allowed:
             return mk(cond, PASS, "제외 대상 과정이 아님", uv=p.degree)
+        levels = set(d.get("levels") or ())
+        if p.degree == "대학원" and levels and len(levels) == 1:
+            # 원문은 석사 또는 박사 과정만 대상인데 사용자 조건은 '대학원'만 알려 줌(석사·박사 구분 불가)
+            return mk(cond + f" ({next(iter(levels))} 과정)", UNKNOWN,
+                      f"{next(iter(levels))} 과정만 대상이라 대학원 과정 중 어느 과정인지 확인이 필요함", ["degree"], p.degree)
         return mk(cond, PASS if p.degree in allowed else FAIL,
                   "대상 과정" if p.degree in allowed else f"{p.degree} 과정은 대상이 아님", uv=p.degree)
 

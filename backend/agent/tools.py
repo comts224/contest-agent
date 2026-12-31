@@ -90,7 +90,7 @@ TOOL_DECLARATIONS: list[dict[str, Any]] = [
                     "'N월에 신청할 수 있는'은 open_from/open_to(신청 기간이 겹침), 'N월에 마감하는'은 deadline_from/deadline_to(마감일)로 구분한다. "
                     "기간 조건을 쓸 때는 status를 비워 둔다(기간과 기준 시각으로 상태가 정해지고, 이미 마감된 공지는 범위 전체가 과거일 때만 포함).",
      "parameters": {"type": "object", "additionalProperties": False, "properties": {
-         "keywords": {"type": "string", "description": "제목·요약에서 찾을 낱말(공백으로 구분, 50자 이내)"},
+         "keywords": {"type": "string", "description": "제목·요약·본문에서 찾을 낱말(공백으로 구분, 50자 이내)"},
          "categories": {"type": "array", "items": {"type": "string", "enum": _CAT}},
          "status": {"type": "array", "items": {"type": "string", "enum": list(STATUSES)},
                     "description": "open=모집 중, upcoming=모집 예정, closed=마감, rolling=상시, unknown_period=기간 미확인"},
@@ -278,10 +278,45 @@ def expand_term(term: str) -> tuple[str, ...]:
     return (t,)
 
 
+# 검색 낱말을 글자로 품지만 뜻이 다른 낱말(이 낱말 안에서만 나오면 일치로 보지 않음)
+FALSE_FRIENDS: dict[str, tuple[str, ...]] = {
+    "공모": ("공모주",),
+    "장학": ("장학사",),
+}
+
+
 def _contains(text: str, term: str) -> bool:
     if re.fullmatch(r"[a-z0-9]+", term):  # 영문 약어(ai·sw)는 다른 영단어 속 글자와 섞이지 않게 경계를 본다
         return re.search(rf"(?<![a-z]){re.escape(term)}(?![a-z])", text) is not None
-    return term in text
+    if term in text:
+        friends = FALSE_FRIENDS.get(term)
+        if not friends:
+            return True
+        masked = text
+        for f in friends:
+            masked = masked.replace(f, " ")
+        return term in masked
+    # 띄어쓰기 차이('코딩테스트' ↔ '코딩 테스트')는 같은 말로 본다(한글 낱말)
+    nospace = re.sub(r"\s+", "", term)
+    return len(nospace) >= 2 and nospace in re.sub(r"\s+", "", text)
+
+
+_SYN_WORDS = sorted({w for g in SYNONYM_GROUPS for w in g if re.search(r"[가-힣]", w) and len(w) >= 2}, key=len, reverse=True)
+
+
+def split_terms(keywords: str | None) -> list[str]:
+    """검색 낱말 나누기: 공백 외에 영문·한글이 붙은 말('AI공모전')과 동의어 표의 낱말로 끝나는 합성어
+    ('인공지능공모전')도 나눈다. 나눈 낱말도 모두 맞아야 한다(사용자가 준 조건을 넓히지 않음)."""
+    out: list[str] = []
+    for raw in re.split(r"\s+", (keywords or "").lower()):
+        for part in re.sub(r"(?<=[a-z])(?=[가-힣])|(?<=[가-힣])(?=[a-z])", " ", raw).split():
+            for w in _SYN_WORDS:
+                if part != w and part.endswith(w) and len(part) - len(w) >= 2:
+                    out += [part[: -len(w)], w]
+                    break
+            else:
+                out.append(part)
+    return [t for t in out if t]
 
 
 def _kw_score(v: NoticeView, terms: list[str]) -> int:
@@ -330,7 +365,7 @@ def search_notices(ctx: ToolContext, a: SearchArgs) -> dict[str, Any]:
     statuses = set(a.status) if explicit else (set(STATUSES) if dated else set(DEFAULT_STATUSES))
     window_end = min(x for x in (a.deadline_to, a.open_to, date.max) if x)
     drop_closed = dated and not explicit and window_end >= today
-    terms = [t.lower() for t in re.split(r"\s+", a.keywords or "") if t]
+    terms = split_terms(a.keywords)
     has_profile = bool(ctx.profile.provided())
     rows, skipped = [], {"status": 0, "deadline_unknown": 0, "period_unknown": 0, "ineligible": 0}
     for v in views:

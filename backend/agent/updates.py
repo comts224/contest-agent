@@ -17,7 +17,7 @@ from sqlalchemy import func, select
 
 from backend.agent.answer import build_card
 from backend.agent.calendar import PERIOD_CONFLICT_FIELDS
-from backend.agent.tools import ToolContext, analysis_state, category_of, keyword_score, load_views
+from backend.agent.tools import ToolContext, analysis_state, category_of, keyword_score, load_views, split_terms
 from backend.changes.signals import detect_cancellation
 from backend.db.models import Notice, NoticeChange, NoticeSnapshot, RefreshRun
 
@@ -56,7 +56,7 @@ def get_updates(ctx: ToolContext, *, real_now: datetime, after: int | None = Non
                      .order_by(RefreshRun.finished_at.desc()).limit(1)).scalar_one_or_none()
     latest_id = s.execute(select(func.max(NoticeChange.id))).scalar_one_or_none()
     views = {v.notice.id: v for v in load_views(s, ctx.enabled_sources)}
-    terms = [t.lower() for t in (keywords or "").split() if t]
+    terms = split_terms(keywords)  # 검색 도구와 같은 낱말 나누기(띄어쓰기·붙은 말)
 
     def wanted(v) -> bool:
         if categories and category_of(v) not in categories:

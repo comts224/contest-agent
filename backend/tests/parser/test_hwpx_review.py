@@ -71,3 +71,16 @@ def test_images_are_reported_not_dropped_silently():
     assert r.status == "partial"
     assert "images_not_extracted(2)" in r.reasons
     assert r.text.splitlines()[0] == "모집 요강"
+
+
+def test_ragged_rows_without_addresses_is_partial():
+    # 12/31 독립 검증: 칸 주소·병합 정보 없이 행마다 칸 수가 다르면 머리와 값의 짝이 어긋났을 수 있다
+    r = parse(tbl([[tc(para("구분")), tc(para("내용")), tc(para("비고"))], [tc(para("자격")), tc(para("재학생"))]]))
+    assert r.status == "partial" and "table_row_width_mismatch" in r.reasons
+    assert "자격 | 재학생" in r.text.splitlines()  # 읽은 글은 남긴다
+
+
+def test_merged_rows_keep_equal_width_and_stay_ok():
+    r = parse(tbl([[tc(para("X"), 0, 0, cs=2, rs=2), tc(para("a"), 2, 0)], [tc(para("b"), 2, 1)],
+                   [tc(para("c1"), 0, 2), tc(para("c2"), 1, 2), tc(para("c3"), 2, 2)]]))
+    assert r.status == "ok", r.reasons

@@ -222,6 +222,11 @@ def _render_table(tbl: Element, out: list[str], ctx: _Ctx | None = None) -> None
                 carry[c] = (rs - 1, cs, lines)
     if carry:
         ctx.problems.append("table_row_span_exceeds_rows")
+    # 행마다 차지하는 칸 수(가로 병합·위에서 내려온 세로 병합 포함)가 다르면 칸이 빠졌거나 병합 정보가 없어
+    # 머리 칸과 값의 짝이 어긋났을 수 있다(칸 주소가 없는 표 포함)
+    widths = {sum(cs for _, cs, _, _ in row_cells) for row_cells in parsed}
+    if len(parsed) > 1 and len(widths) > 1:
+        ctx.problems.append("table_row_width_mismatch")
     single = len(parsed) == 1 and len(parsed[0]) == 1 and parsed[0][0][1] == 1
     if single:
         out.extend(parsed[0][0][3])  # 한 칸짜리 표: 문단·줄바꿈을 그대로 둔다

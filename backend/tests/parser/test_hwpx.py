@@ -22,7 +22,7 @@ def test_six_real_hwpx_exist():
 @pytest.mark.parametrize("path", real_files("hwpx"), ids=lambda p: f"{p.parent.name}/{p.name}")
 def test_real_hwpx_extracts_every_line_exactly(path):
     r = parse_hwpx(path.read_bytes())
-    assert r.status == "ok" and r.reasons == [] and r.parser_version == "hwpx:r2"
+    assert r.status == "ok" and r.reasons == [] and r.parser_version == "hwpx:r3"
     assert norm_lines(r.text) == norm_lines(expected_text(path.parent.name, path.name))
 
 

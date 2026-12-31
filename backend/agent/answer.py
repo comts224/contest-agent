@@ -104,6 +104,62 @@ def ground_mentions(text: str, titles: dict[str, str], allowed: set[str]) -> tup
     return " ".join(kept), removed
 
 
+# 신청 기간 날짜 대조: 문장이 가리키는 공지(카드)의 신청 시작·마감일과 다른 날짜를 신청 기간처럼 말하면 지운다.
+# 숫자 검사는 이번 답변의 도구 결과 전체가 근거라 다른 공지의 날짜 숫자로도 통과하므로, 공지별로 다시 본다.
+# 평점(3.5)과 헷갈리지 않게 'M월 D일'·'M/D'만 날짜로 읽는다.
+_MD = re.compile(r"(?<!\d)(\d{1,2})\s*월\s*(\d{1,2})\s*일|(?<![\d/.])(\d{1,2})\s*/\s*(\d{1,2})(?![\d/])")
+_PERIOD_WORD = re.compile(r"마감|까지|신청|접수|시작|부터|기간|모집|지원\s*(?:서|하|할|가능)")
+
+
+def _md_dates(s: str) -> list[tuple[int, int]]:
+    out = []
+    for m in _MD.finditer(s):
+        mo, dd = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
+        out.append((int(mo), int(dd)))
+    return out
+
+
+def _card_period_md(card: dict[str, Any]) -> set[tuple[int, int]]:
+    per = card.get("period") or {}
+    if card.get("analysis_state") != "fresh":
+        return set()
+    out = set()
+    for k in ("apply_start", "apply_end"):
+        if per.get(k):
+            y, mo, dd = (int(x) for x in per[k].split("-"))
+            out.add((mo, dd))
+    return out
+
+
+def _card_for(sentence: str, cards: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """문장이 언급한 카드. 제목이 들어 있는 카드가 하나면 그 카드, 카드가 하나뿐이고 다른 제목이 없으면 그 카드."""
+    cs = _core(sentence)
+    hits = [c for c in cards if len(core := _core(c.get("title") or "")) >= 4 and core in cs]
+    if hits:
+        longest = max(len(_core(c["title"])) for c in hits)
+        top = [c for c in hits if len(_core(c["title"])) == longest]
+        return top[0] if len(top) == 1 else None
+    return cards[0] if len(cards) == 1 else None
+
+
+def ground_dates(text: str, cards: list[dict[str, Any]], own: dict[str, Any] | None = None
+                 ) -> tuple[str, list[dict[str, str]]]:
+    """own: 카드의 추천 이유처럼 문장이 가리키는 카드가 정해진 경우."""
+    kept, removed = [], []
+    for s in _sentences(text):
+        dates = _md_dates(s)
+        card = own if own is not None else _card_for(s, cards)
+        if dates and card is not None and _PERIOD_WORD.search(s):
+            allowed = _card_period_md(card)
+            bad = [f"{m}월 {d}일" for m, d in dates if (m, d) not in allowed]
+            if bad:
+                why = ("공지 카드의 신청 기간과 다른 날짜: " if allowed else "공지 카드에서 확인되지 않은 신청 기간 날짜: ")
+                removed.append({"sentence": s, "why": why + ", ".join(bad)})
+                continue
+        kept.append(s)
+    return " ".join(kept), removed
+
+
 def build_card(ctx: ToolContext, v: NoticeView, reason: str | None) -> dict[str, Any]:
     d = notice_detail(ctx, v)
     res = judge(v, ctx.profile, ctx.clock, ctx.school_names)

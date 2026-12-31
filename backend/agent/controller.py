@@ -23,7 +23,7 @@ from typing import Any
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from backend.agent.answer import FinalAnswer, _digits, build_card, ground_mentions, sanitize
+from backend.agent.answer import FinalAnswer, _digits, build_card, ground_dates, ground_mentions, sanitize
 from backend.agent.clock import ReferenceClock
 from backend.agent.profile import UserProfile
 from backend.agent.prompts import FINAL_DECLARATION, PROMPT_VERSION, build_system, wrap_tool_result
@@ -328,16 +328,17 @@ class Agent:
         #    공지 ID·제목의 숫자만 인정한다(바뀐 원문의 옛 분석 값을 문장으로 확정하지 않음).
         digits = set().union(*(_digits(x) for x in corpus), *(_card_digits(c) for c in cards))
 
-        def check(text: str) -> tuple[str, list[dict[str, str]]]:
+        def check(text: str, own: dict[str, Any] | None = None) -> tuple[str, list[dict[str, str]]]:
             t1, r1 = sanitize(text, digits)
             t2, r2 = ground_mentions(t1, titles, sess.seen)  # 결과에 없는 공지를 언급한 문장 제거
-            return t2, r1 + r2
+            t3, r3 = ground_dates(t2, cards, own)  # 언급한 공지의 신청 기간과 다른 날짜를 말한 문장 제거
+            return t3, r1 + r2 + r3
         message, removed = check(final.message)
         if cards and any(r["why"].startswith("지원 가능 여부 단정") for r in removed):
             # 판정을 단정한 문장을 지운 자리에는 코드가 만든 안내만 넣는다(LLM 문장은 엔진 판정을 대신하지 못함)
             message = (message + " " + ELIG_NOTE).strip()
         for card, raw in zip(cards, reasons):
-            reason, rm = check(raw)
+            reason, rm = check(raw, card)
             removed += rm
             card["reason"] = reason or None
         follow = []

@@ -146,14 +146,26 @@ FALLBACK = {
 }
 
 
+def relaxed_note(terms: list[str]) -> str:
+    """검색을 좁히지 않은 본인 자격 안내(코드가 만든 문장)."""
+    quoted = "·".join(f"'{t}'" for t in terms)
+    return (f"말씀하신 {quoted}은(는) 본인 조건으로 보고 검색 결과를 그 낱말로 좁히지 않았습니다. "
+            "그 조건이 지원 자격에 있는 공지는 판정을 보류할 수 있으니 카드의 지원 자격을 확인해 주세요. "
+            "그 조건을 대상으로 하는 공지만 원하시면 '○○ 대상'처럼 말씀해 주세요.")
+
+
 def _summary(name: str, result: dict[str, Any]) -> dict[str, Any]:
     if "error" in result:
         return {"error": result["error"]}
     if result.get("duplicate"):
         return {"duplicate": True}
     if name == "search_notices":
-        return {"total_matched": result["total_matched"], "returned": result["returned"],
-                "notice_ids": [r["notice_id"] for r in result["results"]]}
+        out = {"total_matched": result["total_matched"], "returned": result["returned"],
+               "notice_ids": [r["notice_id"] for r in result["results"]]}
+        if result.get("relaxed_terms"):  # 낱말 자체는 사용자 조건 값일 수 있어 종류별 개수만 남긴다
+            kinds = [r["as"] for r in result["relaxed_terms"]]
+            out["relaxed_terms"] = {k: kinds.count(k) for k in sorted(set(kinds))}
+        return out
     if name == "get_notice_detail":
         return {"notice_id": result["notice_id"], "analysis_state": result["analysis_state"],
                 "status": result["period"]["status"]}
@@ -199,7 +211,8 @@ class Agent:
 
         with self.session_provider() as db:
             ctx = ToolContext(session=db, enabled_sources=cfg.enabled_sources, clock=cfg.clock,
-                              school_names=cfg.school_names, profile=sess.profile, user_texts=sess.user_texts)
+                              school_names=cfg.school_names, profile=sess.profile, user_texts=sess.user_texts,
+                              interpret_terms=True)
             mock = any(v.is_mock for v in load_views(db, cfg.enabled_sources))
             while usage["llm_calls"] < cfg.max_llm_calls:
                 if self.mono() >= deadline:
@@ -366,6 +379,8 @@ class Agent:
                 message = " ".join(kept)
         if not message:
             message = "아래 카드의 공지 정보를 확인해 주세요." if cards else "조건에 맞는 공지를 찾지 못했습니다."
+        if ctx.relaxed_self_terms:
+            message = (message + " " + relaxed_note(ctx.relaxed_self_terms)).strip()
         if coverage and cards:
             if multi:
                 n_all = len(_searched_ids(trace) | {c["notice_id"] for c in cards})

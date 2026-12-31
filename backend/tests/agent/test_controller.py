@@ -317,7 +317,7 @@ def test_profile_and_search_in_one_response_needs_two_llm_calls(db_seeded):
     assert r.usage["llm_calls"] == 2 and r.cards[0]["eligibility"]["verdict"] == "eligible"
     search = next(t for t in r.trace if t.get("name") == "search_notices")
     assert search["status"] == "ok"
-    assert "한 번의 응답에서 함께 요청" in fake.requests[0]["system"] and r.prompt_version == "agent-v3"
+    assert "한 번의 응답에서 함께 요청" in fake.requests[0]["system"] and r.prompt_version == "agent-v4"
 
 
 # ── 후속 질문: 이전 질문에서 확인한 공지의 검증된 정보만 근거로 인정 ─────────────────────

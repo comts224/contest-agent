@@ -225,7 +225,7 @@ React 화면 개발용 문서입니다. 서버 코드는 `backend/api/app.py`, �
   "grounding": {"dropped_notice_ids": [], "removed_sentences": []},
   "profile_fields": ["department", "year", "enrollment", "degree", "school_member"],
   "model": "gemini-3.5-flash-lite",
-  "prompt_version": "agent-v3"
+  "prompt_version": "agent-v4"
 }
 ```
 
@@ -242,6 +242,8 @@ React 화면 개발용 문서입니다. 서버 코드는 `backend/api/app.py`, �
 
 trace의 `tool.name` 값: `search_notices`(공지 검색), `get_notice_detail`(공지 상세), `check_eligibility`(지원 판정), `set_user_profile`(대화에서 말한 조건 저장).
 도구 오류는 `status: "error"`, `summary.error`에 코드(`search_retry_limit` 등)가 들어갑니다.
+
+- **검색 낱말 의도 확인**: 질문 API의 Agent 검색은 모델이 고른 낱말을 사용자 발화로 다시 확인해, 본인 자격('저는 ○○인데')·관심 분야·일반 낱말('프로그램' 등)로 검색을 좁히지 않습니다('○○ 대상'·'~만'은 그대로 필수). 이때 search 단계 `summary`에 `relaxed_terms`(종류별 개수, 예: `{"self": 1}`)가 붙고, 사용자 조건 칸에 없는 본인 자격이면 `message` 끝에 코드가 만든 안내 문장이 붙습니다. 응답 구조는 바뀌지 않습니다. 목록 API(`GET /api/notices`)의 `keywords`는 입력한 낱말을 모두 필수로 쓰는 기존 동작 그대로입니다.
 
 ### GET /api/notices
 

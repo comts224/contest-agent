@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from backend.agent.clock import STATUS_LABELS, STATUSES, ReferenceClock, recruit_status
 from backend.agent.eligibility import EligibilityResult, evaluate
+from backend.agent.intent import TermIntent, classify_terms, profile_expressible
 from backend.agent.profile import PROFILE_FIELDS, LanguageScore, UserProfile, grounded_fields
 from backend.db.models import CATEGORIES, Notice, Source
 from backend.db.repository import meta_staleness
@@ -244,6 +245,11 @@ class ToolContext:
     school_names: tuple[str, ...]
     profile: UserProfile
     user_texts: list[str]
+    # 이번 질문에서 검색을 좁히지 않은 본인 자격 낱말(답변에 코드가 안내 문장을 붙인다)
+    relaxed_self_terms: list[str] = field(default_factory=list)
+    # Agent가 모델이 낸 검색 낱말을 사용자 발화로 다시 확인할 때만 True. 목록 API(/api/notices)는 사용자가 직접
+    # 입력한 낱말이므로 그대로 모두 필수로 쓴다(API 동작 유지).
+    interpret_terms: bool = False
 
 
 def _base(ctx: ToolContext, views: list[NoticeView] | None = None) -> dict[str, Any]:
@@ -266,6 +272,8 @@ SYNONYM_GROUPS: tuple[tuple[str, ...], ...] = (
     ("창업", "스타트업"),
     ("해외", "글로벌"),
     ("봉사", "자원봉사"),
+    ("토익", "toeic"),
+    ("토플", "toefl"),
 )
 
 
@@ -337,6 +345,16 @@ def _kw_score(v: NoticeView, terms: list[str]) -> int:
     return score
 
 
+def _optional_bonus(v: NoticeView, terms: list[str]) -> int:
+    """관심 분야 낱말: 필수가 아니라 맞으면 순서만 앞으로(제목에 있으면 더 앞)."""
+    if not terms:
+        return 0
+    title = v.notice.title.lower()
+    rest = (((v.meta.summary if v.meta else None) or "") + " " + v.notice.body_text).lower()
+    return sum(2 if any(_contains(title, x) for x in expand_term(t)) else
+               1 if any(_contains(rest, x) for x in expand_term(t)) else 0 for t in terms)
+
+
 def keyword_score(v: NoticeView, terms: list[str]) -> int:
     """검색 도구와 같은 낱말 규칙(새 소식 필터에서 재사용). 0이면 맞지 않음."""
     return _kw_score(v, terms)
@@ -365,7 +383,16 @@ def search_notices(ctx: ToolContext, a: SearchArgs) -> dict[str, Any]:
     statuses = set(a.status) if explicit else (set(STATUSES) if dated else set(DEFAULT_STATUSES))
     window_end = min(x for x in (a.deadline_to, a.open_to, date.max) if x)
     drop_closed = dated and not explicit and window_end >= today
-    terms = split_terms(a.keywords)
+    # 모델이 낸 낱말을 사용자 발화로 다시 확인: 본인 자격·관심 분야·일반 낱말은 검색을 좁히지 않는다
+    if ctx.interpret_terms:
+        intent = classify_terms(split_terms(a.keywords), ctx.user_texts)
+        optional = list(dict.fromkeys(intent.optional + [x.lower() for x in ctx.profile.interests]))
+    else:
+        intent, optional = TermIntent(required=split_terms(a.keywords)), []
+    terms = intent.required
+    for r in intent.relaxed:
+        if r["as"] == "self" and not profile_expressible(r["term"]) and r["term"] not in ctx.relaxed_self_terms:
+            ctx.relaxed_self_terms.append(r["term"])
     has_profile = bool(ctx.profile.provided())
     rows, skipped = [], {"status": 0, "deadline_unknown": 0, "period_unknown": 0, "ineligible": 0}
     for v in views:
@@ -374,6 +401,7 @@ def search_notices(ctx: ToolContext, a: SearchArgs) -> dict[str, Any]:
         score = _kw_score(v, terms) if terms else 1
         if score == 0:
             continue
+        score = score * 10 + _optional_bonus(v, optional)  # 필수 낱말 점수가 먼저, 관심 분야는 같은 점수 안에서 순서만
         p = _period(v, now)
         start = date.fromisoformat(p["apply_start"]) if p["apply_start"] else None
         end = date.fromisoformat(p["apply_end"]) if p["apply_end"] else None
@@ -421,6 +449,10 @@ def search_notices(ctx: ToolContext, a: SearchArgs) -> dict[str, Any]:
     return {**_base(ctx, views), "searched_statuses": sorted(statuses, key=_ORDER.get),
             "total_matched": len(out), "returned": min(len(out), a.limit), "results": out[:a.limit], **hint,
             "not_included": {k: n for k, n in skipped.items() if n},
+            **({"relaxed_terms": intent.relaxed,
+                "relaxed_note": "사용자 본인 자격(self)·관심 분야(interest)·일반 낱말(generic)은 검색을 좁히지 않았다. "
+                                "저장할 칸이 없는 본인 자격은 판정에서 해석하지 못한 조건으로 남는다(그 조건이 있는 공지만 판단 보류)."}
+               if intent.relaxed else {}),
             **({} if has_profile else {"eligibility_note": "사용자 조건이 없어 지원 가능 여부는 판정하지 않음"})}
 
 

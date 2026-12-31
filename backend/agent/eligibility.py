@@ -31,7 +31,7 @@ from backend.agent.departments import (MOCK_TABLE_NOTE, college_of_department, g
                                        known_college)
 from backend.agent.profile import FIELD_LABELS, UserProfile
 
-ENGINE_VERSION = "elig-r5"
+ENGINE_VERSION = "elig-r6"
 
 PASS, FAIL, UNKNOWN, UNCONFIRMED, INFO = "pass", "fail", "unknown", "unconfirmed", "info"
 TEAM_KINDS = ("team", "team_year")
@@ -225,6 +225,12 @@ def parse_item(text: str, school_names: tuple[str, ...]) -> ParsedItem:
         Req("department", {"include": m.group(1).strip(), "fuzzy": True}, m.group(0))), t)
     t = sub(r"([가-힣·]+?)\s*계열", lambda m: reqs.append(
         Req("department", {"include": m.group(1).strip(), "fuzzy": False}, m.group(0))), t)
+    # 학과 이름을 직접 쓴 대상('컴퓨터공학과 재학생', 'A학과 및 B학과'): 학과 조건만 판정한다(다른 조건은 따로 AND).
+    # 뒤에 제외·불가가 붙으면 여기서 읽지 않는다(해석 못 한 제외로 남아 단정하지 않음).
+    _DEPT = r"[가-힣A-Za-z]{2,}(?:학과|학부)(?!생)"
+    t = sub(rf"((?<![가-힣A-Za-z]){_DEPT}(?:\s*(?:및|,|·|/|와|과|또는|혹은)\s*{_DEPT})*)"
+            r"(?!\s*(?:학생|재학생)?\s*(?:은|는|의)?\s*(?:제외|불가|지원\s*불가|참여\s*불가))",
+            lambda m: reqs.append(Req("department", {"names": re.findall(_DEPT, m.group(1))}, m.group(0))), t)
 
     colleges: list[str] = []
     _COL = r"(?:[가-힣]+대학(?!교|원)|공대)"
@@ -529,6 +535,16 @@ def _check(req: Req, item: ParsedItem, p: UserProfile, ref: date, source: str | 
 
     if k == "no_limit":
         return mk("전공 제한 없음", PASS, "전공 무관")
+
+    if k == "department" and "names" in d:
+        names = d["names"]
+        cond = "대상 학과: " + ", ".join(names)
+        if p.department is None:
+            return mk(cond, UNKNOWN, "학과를 알려주지 않음", ["department"])
+        if re.sub(r"\s+", "", p.department) in {re.sub(r"\s+", "", x) for x in names}:
+            return mk(cond, PASS, "대상 학과와 같음(학과 조건만 충족, 다른 조건은 따로 판정)", uv=p.department)
+        return mk(cond, UNKNOWN, "대상 학과가 아님. 복수·연계 전공 등으로 인정되는지는 원문·주관 부서 확인 필요",
+                  [f"조건 확인: {req.text}"], p.department)
 
     if k == "department":
         user_groups = groups_of_department(p.department)

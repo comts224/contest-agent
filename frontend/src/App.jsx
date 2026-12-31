@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
-  LIST_MAX, askAi, getHealth, getMeta, getNotice, listNotices, loadProfile, resetAi, saveProfile,
+  LIST_MAX, askAi, getHealth, getMeta, getNotice, listNotices, listUpdates, loadProfile, resetAi,
+  saveProfile,
 } from './api.js'
 import AiAnswer from './AiAnswer.jsx'
 import AiSearch from './AiSearch.jsx'
@@ -8,18 +9,9 @@ import Filters, { EMPTY_FILTERS } from './Filters.jsx'
 import MyProfile from './MyProfile.jsx'
 import NoticeDetail from './NoticeDetail.jsx'
 import NoticeTable from './NoticeTable.jsx'
-
-/** AI 답변 카드를 목록 행과 같은 모양으로 바꾼다. */
-const cardToRow = (c) => ({
-  ...c.period,
-  notice_id: c.notice_id,
-  title: c.title,
-  category: c.category,
-  analysis_state: c.analysis_state,
-  eligibility: c.eligibility.verdict,
-  reason: c.reason,
-  card: c,
-})
+import Updates from './Updates.jsx'
+import { cardToRow } from './format.js'
+import { addSeen, loadSeen } from './seen.js'
 
 export default function App() {
   const [health, setHealth] = useState(null)
@@ -30,6 +22,9 @@ export default function App() {
   const [ai, setAi] = useState({ loading: false }) // { loading, question, result, error }
   const [selected, setSelected] = useState(null)
   const [profile, setProfile] = useState({}) // 내 조건(서버 세션에 저장된 값)
+  const [tab, setTab] = useState('list') // list | updates
+  const [updates, setUpdates] = useState({}) // { data, error }
+  const [seen, setSeen] = useState(loadSeen)
   const hasProfile = Object.keys(profile).length > 0
 
   useEffect(() => {
@@ -51,6 +46,18 @@ export default function App() {
       ctrl.abort()
     }
   }, [filters, attempt, profile])
+
+  useEffect(() => {
+    const ctrl = new AbortController()
+    listUpdates(ctrl.signal)
+      .then((data) => setUpdates({ data }))
+      .catch((e) => e.name !== 'AbortError' && setUpdates({ error: e.message }))
+    return () => ctrl.abort()
+  }, [attempt, profile])
+
+  const isUnread = (item) => item.dedupe_keys.some((k) => !seen.has(k))
+  const markRead = (items) => setSeen((s) => addSeen(s, items.flatMap((x) => x.dedupe_keys)))
+  const unread = updates.data?.items.filter(isUnread).length ?? 0
 
   async function ask(question) {
     setAi((a) => ({ ...a, loading: true, error: null }))
@@ -119,37 +126,68 @@ export default function App() {
             )}
           </section>
         ) : (
-          <section aria-label="공지 목록">
-            <Filters value={filters} meta={meta} canJudge={hasProfile} onChange={setFilters} />
-            {error ? (
-              <div className="empty" role="alert">
-                <p>{error}</p>
-                <button type="button" onClick={() => setAttempt((n) => n + 1)}>다시 불러오기</button>
-              </div>
-            ) : !data ? (
-              <p className="empty" role="status">공지를 불러오는 중입니다.</p>
-            ) : data.results.length === 0 ? (
-              <div className="empty">
-                <p>조건에 맞는 공지가 없습니다.</p>
-                <button type="button" onClick={() => setFilters(EMPTY_FILTERS)}>필터 초기화</button>
-              </div>
-            ) : (
-              <>
-                {data.total_matched > data.returned && (
-                  <p className="notice-line">
-                    {data.total_matched}건 중 {LIST_MAX}건까지만 표시합니다. 필터로 범위를 좁혀 주세요.
-                  </p>
+          <>
+            <nav className="tabs" aria-label="보기">
+              <button type="button" aria-current={tab === 'list' ? 'page' : undefined} onClick={() => setTab('list')}>
+                공지 목록
+              </button>
+              <button type="button" aria-current={tab === 'updates' ? 'page' : undefined} onClick={() => setTab('updates')}>
+                새 소식{unread > 0 && <span className="count" aria-label={`안 읽음 ${unread}건`}>{unread}</span>}
+              </button>
+            </nav>
+            {tab === 'updates' ? (
+              <section aria-label="새 소식">
+                {updates.error ? (
+                  <div className="empty" role="alert">
+                    <p>{updates.error}</p>
+                    <button type="button" onClick={() => setAttempt((n) => n + 1)}>다시 불러오기</button>
+                  </div>
+                ) : !updates.data ? (
+                  <p className="empty" role="status">새 소식을 불러오는 중입니다.</p>
+                ) : (
+                  <Updates
+                    data={updates.data}
+                    isUnread={isUnread}
+                    showVerdict={hasProfile}
+                    onOpen={(item) => { markRead([item]); setSelected(cardToRow(item.card)) }}
+                    onReadAll={() => markRead(updates.data.items)}
+                  />
                 )}
-                <NoticeTable
-                  resetKey={JSON.stringify(filters)}
-                  rows={data.results}
-                  busy={loading}
-                  showVerdict={hasProfile}
-                  onOpen={setSelected}
-                />
-              </>
+              </section>
+            ) : (
+              <section aria-label="공지 목록">
+                <Filters value={filters} meta={meta} canJudge={hasProfile} onChange={setFilters} />
+                {error ? (
+                  <div className="empty" role="alert">
+                    <p>{error}</p>
+                    <button type="button" onClick={() => setAttempt((n) => n + 1)}>다시 불러오기</button>
+                  </div>
+                ) : !data ? (
+                  <p className="empty" role="status">공지를 불러오는 중입니다.</p>
+                ) : data.results.length === 0 ? (
+                  <div className="empty">
+                    <p>조건에 맞는 공지가 없습니다.</p>
+                    <button type="button" onClick={() => setFilters(EMPTY_FILTERS)}>필터 초기화</button>
+                  </div>
+                ) : (
+                  <>
+                    {data.total_matched > data.returned && (
+                      <p className="notice-line">
+                        {data.total_matched}건 중 {LIST_MAX}건까지만 표시합니다. 필터로 범위를 좁혀 주세요.
+                      </p>
+                    )}
+                    <NoticeTable
+                      resetKey={JSON.stringify(filters)}
+                      rows={data.results}
+                      busy={loading}
+                      showVerdict={hasProfile}
+                      onOpen={setSelected}
+                    />
+                  </>
+                )}
+              </section>
             )}
-          </section>
+          </>
         )}
       </main>
 

@@ -28,3 +28,30 @@ export function endTime(p) {
   if (!p.apply_end) return null
   return p.end_time_specified ? `마감 시각 ${p.end_time}` : '마감 시각 미기재(당일 23:59까지로 계산)'
 }
+
+const stamp = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+})
+export const dateTime = (iso) => stamp.format(new Date(iso))
+
+/** 새 소식 변경 항목의 값(before·after)을 한 줄로 쓴다. 보여줄 값이 없으면 null. */
+export function changeValue(field, v) {
+  if (!v) return null
+  if (field === 'apply_period') {
+    return period({ status: v.type, apply_start: v.start, apply_end: v.end }) + (v.end_time ? ` ${v.end_time}` : '')
+  }
+  if (field === 'capacity') return v.text
+  return v.items?.join(', ') || null
+}
+
+/** 공지 카드(AI 답변·새 소식)를 목록 행과 같은 모양으로 바꾼다. */
+export const cardToRow = (c) => ({
+  ...c.period,
+  notice_id: c.notice_id,
+  title: c.title,
+  category: c.category,
+  analysis_state: c.analysis_state,
+  eligibility: c.eligibility.verdict,
+  reason: c.reason,
+  card: c,
+})

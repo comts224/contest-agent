@@ -70,6 +70,13 @@ const read = (path, signal) =>
 
 export const getNotice = (id, signal) => read(`/notices/${encodeURIComponent(id)}`, signal)
 
+const noticePath = (id, rest) => `/notices/${encodeURIComponent(id)}/${rest}`
+export const getAttachments = (id, signal) => request(noticePath(id, 'attachments'), { signal })
+export const getCalendar = (id, signal) => request(noticePath(id, 'calendar'), { signal })
+
+/** 새 소식: 최근 7일의 신규·변경과 3일 안에 마감하는 공지(API 기본값). */
+export const listUpdates = (signal) => read(`/updates?limit=${LIST_MAX}`, signal)
+
 export function listNotices(filters, signal) {
   const q = new URLSearchParams({ limit: LIST_MAX })
   if (filters.keywords.trim()) q.set('keywords', filters.keywords.trim())

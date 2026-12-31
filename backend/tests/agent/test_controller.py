@@ -2,7 +2,7 @@
 
 import pytest
 
-from backend.agent.controller import AgentSession
+from backend.agent.controller import ELIG_NOTE, AgentSession
 from backend.llm.client import BudgetExceeded, QuotaExhausted, TransientError
 from backend.tests.agent.helpers import call, make_agent, resp, seed_standard
 
@@ -58,7 +58,8 @@ def test_llm_cannot_override_engine_verdict_or_invent_numbers(db_seeded):
     sess = AgentSession()
     r = agent.run(sess, "3학년 재학생이야. 면접 준비 프로그램 있어?", profile_form={"year": 3, "enrollment": "재학"})
     # 첫 줄은 코드가 만든 표시 건수 안내, LLM 문장은 판정 단정·없는 숫자를 지운 나머지만 남는다
-    assert r.message.splitlines() == ["검색 결과 3건 중 1건을 표시합니다.", "신청 방법을 확인하세요."]
+    # 판정을 단정한 문장을 지운 자리에는 코드가 만든 안내가 붙는다
+    assert r.message.splitlines() == ["검색 결과 3건 중 1건을 표시합니다.", "신청 방법을 확인하세요. " + ELIG_NOTE]
     whys = [x["why"] for x in r.grounding["removed_sentences"]]
     assert any("지원 가능 여부 단정" in w for w in whys) and any("31" in w for w in whys)
     assert r.cards[0]["eligibility"]["verdict"] == "ineligible"  # 엔진 판정 유지(4학년 대상)

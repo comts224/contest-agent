@@ -6,6 +6,12 @@
 - 본문 섹션(Contents/section*.xml)만 content.hpf의 spine 순서로 읽는다.
   Scripts/(매크로)·BinData/(이미지 등)·Preview/(미리보기 텍스트)는 열지 않는다.
 - 문단은 한 줄씩, 문단 안 줄바꿈은 그대로. 표는 '[표]' 줄 다음에 행마다 칸을 ' | '로 잇는다.
+  - 한 칸짜리 표(글상자처럼 쓰는 표)는 칸 안의 문단·줄바꿈을 줄 그대로 둔다.
+  - 여러 칸 표에서 한 칸에 문단이 여럿이면 ' / '로 잇는다(한 행이 한 줄이어야 항목명과 값이 함께 남는다).
+  - 병합 셀: 칸 주소(cellAddr)·병합 크기(cellSpan)로 격자를 다시 만들어, 세로로 병합된 칸(행 머리 등)은 아래 행에도
+    같은 글을 붙인다. 가로 병합은 한 번만 쓴다. 주소가 병합 정보와 맞지 않으면 구조를 믿을 수 없으므로 partial.
+  - 표 안의 표는 칸에 '[안쪽 표 N]' 표시를 남기고 바깥 표 다음에 따로 행 구조 그대로 쓴다.
+- 그림·OLE 개체·수식은 글자를 읽을 수 없어 정보가 빠질 수 있으므로 partial로 표시한다(images_not_extracted).
 - 일부 섹션만 읽지 못하면 나머지를 저장하고 partial, 하나도 못 읽으면 failed.
 """
 
@@ -104,18 +110,129 @@ def _t_text(t: Element) -> str:
     return "".join(parts)
 
 
-def _render_table(tbl: Element, out: list[str]) -> None:
+_OBJECTS = ("pic", "ole", "equation", "video", "chart")
+
+
+class _Ctx:
+    """렌더링 중 모은 정보: 그림 등 읽지 못한 개체 수, 표 구조 문제, 바깥 표 다음에 쓸 안쪽 표."""
+
+    def __init__(self) -> None:
+        self.objects = 0
+        self.problems: list[str] = []
+        self.nested_count = 0
+
+
+def _int_attr(el: Element | None, name: str, default: int | None) -> int | None:
+    if el is None:
+        return default
+    try:
+        return int(el.get(name))
+    except (TypeError, ValueError):
+        return default
+
+
+def _child(el: Element, name: str) -> Element | None:
+    return next((c for c in el if _local(c.tag) == name), None)
+
+
+def _render_cell(tc: Element, ctx: _Ctx, nested: list[list[str]]) -> list[str]:
+    """칸 안의 문단 줄들. 칸 안의 표는 nested에 따로 렌더링하고 그 자리에 '[안쪽 표 N]'을 남긴다."""
+    lines: list[str] = []
+
+    def block(el: Element) -> None:
+        for c in el:
+            name = _local(c.tag)
+            if name == "p":
+                para(c)
+            elif name == "tbl":
+                tbl_marker(c)
+            elif name in _OBJECTS:
+                ctx.objects += 1
+            elif name not in ("cellAddr", "cellSpan", "cellSz", "cellMargin"):
+                block(c)
+
+    def tbl_marker(t: Element) -> None:
+        ctx.nested_count += 1
+        label = f"[안쪽 표 {ctx.nested_count}]"
+        sub: list[str] = [label]
+        _render_table(t, sub, ctx)
+        nested.append(sub)
+        lines.append(label)
+
+    def para(p: Element) -> None:
+        buf: list[str] = []
+
+        def flush():
+            if buf:
+                lines.extend(x for x in "".join(buf).split("\n"))
+                buf.clear()
+
+        def walk(el: Element):
+            for c in el:
+                name = _local(c.tag)
+                if name == "t":
+                    buf.append(_t_text(c))
+                elif name == "lineBreak":
+                    buf.append("\n")
+                elif name == "tbl":
+                    flush()
+                    tbl_marker(c)
+                elif name == "p":
+                    flush()
+                    para(c)
+                elif name in _OBJECTS:
+                    ctx.objects += 1
+                else:
+                    walk(c)
+        walk(p)
+        flush()
+
+    block(tc)
+    return [ln.strip() for ln in lines if ln.strip()]
+
+
+def _render_table(tbl: Element, out: list[str], ctx: _Ctx | None = None) -> None:
+    ctx = ctx or _Ctx()
     out.append("[표]")
-    for tr in (c for c in tbl if _local(c.tag) == "tr"):
-        cells = []
+    nested: list[list[str]] = []
+    rows = [tr for tr in tbl if _local(tr.tag) == "tr"]
+    parsed = []  # 행마다 [(열, 가로 병합, 세로 병합, 줄들)]
+    carry: dict[int, tuple[int, int, list[str]]] = {}  # 열 → (남은 세로 병합 행 수, 가로 병합, 줄들)
+    for ri, tr in enumerate(rows):
+        cells, col = [], 0
+        occupied = {c for c, (left, _, _) in carry.items() if left > 0}
         for tc in (c for c in tr if _local(c.tag) == "tc"):
-            sub: list[str] = []
-            _render_block(tc, sub)
-            cells.append(" ".join(ln.strip() for chunk in sub for ln in chunk.splitlines() if ln.strip()))
-        out.append(" | ".join(cells))
+            while col in occupied:
+                col += carry[col][1]
+            span = _child(tc, "cellSpan")
+            cs, rs = max(1, _int_attr(span, "colSpan", 1) or 1), max(1, _int_attr(span, "rowSpan", 1) or 1)
+            addr = _child(tc, "cellAddr")
+            ac, ar = _int_attr(addr, "colAddr", None), _int_attr(addr, "rowAddr", None)
+            if addr is not None and (ac != col or ar != ri):
+                ctx.problems.append("table_cell_address_mismatch")
+            lines = _render_cell(tc, ctx, nested)
+            cells.append((col, cs, rs, lines))
+            col += cs
+        row_cells = cells + [(c, cs, 0, lines) for c, (left, cs, lines) in carry.items() if left > 0]
+        row_cells.sort(key=lambda x: x[0])
+        parsed.append(row_cells)
+        carry = {c: (left - 1, cs, lines) for c, (left, cs, lines) in carry.items() if left - 1 > 0}
+        for c, cs, rs, lines in cells:
+            if rs > 1:
+                carry[c] = (rs - 1, cs, lines)
+    if carry:
+        ctx.problems.append("table_row_span_exceeds_rows")
+    single = len(parsed) == 1 and len(parsed[0]) == 1 and parsed[0][0][1] == 1
+    if single:
+        out.extend(parsed[0][0][3])  # 한 칸짜리 표: 문단·줄바꿈을 그대로 둔다
+    else:
+        for row_cells in parsed:
+            out.append(" | ".join(" / ".join(lines) for _, _, _, lines in row_cells))
+    for sub in nested:
+        out.extend(sub)
 
 
-def _render_paragraph(p: Element, out: list[str]) -> None:
+def _render_paragraph(p: Element, out: list[str], ctx: _Ctx) -> None:
     buf: list[str] = []
 
     def flush():
@@ -132,10 +249,12 @@ def _render_paragraph(p: Element, out: list[str]) -> None:
                 buf.append("\n")
             elif name == "tbl":
                 flush()
-                _render_table(c, out)
+                _render_table(c, out, ctx)
             elif name == "p":
                 flush()
-                _render_paragraph(c, out)
+                _render_paragraph(c, out, ctx)
+            elif name in _OBJECTS:
+                ctx.objects += 1
             else:
                 walk(c)
 
@@ -143,15 +262,17 @@ def _render_paragraph(p: Element, out: list[str]) -> None:
     flush()
 
 
-def _render_block(el: Element, out: list[str]) -> None:
+def _render_block(el: Element, out: list[str], ctx: _Ctx) -> None:
     for c in el:
         name = _local(c.tag)
         if name == "p":
-            _render_paragraph(c, out)
+            _render_paragraph(c, out, ctx)
         elif name == "tbl":
-            _render_table(c, out)
+            _render_table(c, out, ctx)
+        elif name in _OBJECTS:
+            ctx.objects += 1
         else:
-            _render_block(c, out)
+            _render_block(c, out, ctx)
 
 
 def parse_hwpx(data: bytes, limits: ParseLimits = ParseLimits()) -> ParseResult:
@@ -164,6 +285,7 @@ def parse_hwpx(data: bytes, limits: ParseLimits = ParseLimits()) -> ParseResult:
         return ParseResult("failed", None, ["not_a_zip"], version)
     reasons: list[str] = []
     lines: list[str] = []
+    ctx = _Ctx()
     try:
         with zf:
             _precheck(zf, limits)
@@ -186,7 +308,7 @@ def parse_hwpx(data: bytes, limits: ParseLimits = ParseLimits()) -> ParseResult:
                 except (ParseError, DefusedXmlException) as e:
                     reasons.append(f"section_unreadable:{name}({type(e).__name__})")
                     continue
-                _render_block(root, lines)
+                _render_block(root, lines, ctx)
                 ok_sections += 1
             if ok_sections == 0:
                 return ParseResult("failed", None, reasons + ["no_readable_section"], version)
@@ -194,6 +316,10 @@ def parse_hwpx(data: bytes, limits: ParseLimits = ParseLimits()) -> ParseResult:
         return ParseResult("failed", None, reasons + [str(e)], version)
     except (zipfile.BadZipFile, OSError, EOFError, RuntimeError, NotImplementedError) as e:
         return ParseResult("failed", None, reasons + [f"zip_error({type(e).__name__})"], version)
+    # 표 구조를 믿을 수 없거나 글자를 읽지 못한 개체가 있으면 정보가 빠졌을 수 있으므로 정상(ok)으로 두지 않는다
+    reasons += sorted(set(ctx.problems))
+    if ctx.objects:
+        reasons.append(f"images_not_extracted({ctx.objects})")
 
     text = finish_text(lines, limits, reasons)
     if not text:

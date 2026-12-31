@@ -302,6 +302,15 @@ def _kw_score(v: NoticeView, terms: list[str]) -> int:
     return score
 
 
+def category_of(v: NoticeView) -> str:
+    """분류: 분석 결과의 분류(수집한 사이트 분류에서 온 값). 아직 분석하지 않은 공지는 수집한 사이트 분류를
+    그대로 쓴다(허용 분류가 아니면 '기타'). AI가 분류를 정하지 않는다는 원칙은 같다."""
+    if v.meta is not None and v.meta.category:
+        return v.meta.category
+    site = v.notice.site_category
+    return site if site in CATEGORIES else "기타"
+
+
 _ORDER = {"open": 0, "rolling": 1, "upcoming": 2, "unknown_period": 3, "closed": 4}
 
 
@@ -320,7 +329,7 @@ def search_notices(ctx: ToolContext, a: SearchArgs) -> dict[str, Any]:
     has_profile = bool(ctx.profile.provided())
     rows, skipped = [], {"status": 0, "deadline_unknown": 0, "period_unknown": 0, "ineligible": 0}
     for v in views:
-        if a.categories and (v.meta.category if v.meta else "기타") not in a.categories:
+        if a.categories and category_of(v) not in a.categories:
             continue
         score = _kw_score(v, terms) if terms else 1
         if score == 0:
@@ -348,7 +357,7 @@ def search_notices(ctx: ToolContext, a: SearchArgs) -> dict[str, Any]:
         if p["status"] not in statuses:
             skipped["status"] += 1
             continue
-        row = {"notice_id": v.key, "title": v.notice.title, "category": v.meta.category if v.meta else "기타",
+        row = {"notice_id": v.key, "title": v.notice.title, "category": category_of(v),
                "is_mock": v.is_mock, "analysis_state": analysis_state(v),
                **{k: p[k] for k in ("status", "status_label", "apply_start", "apply_end", "end_time",
                                     "end_time_specified") if k in p}}
@@ -383,7 +392,7 @@ def notice_detail(ctx: ToolContext, v: NoticeView) -> dict[str, Any]:
         **_base(ctx, [v]), "notice_id": v.key, "title": v.notice.title, "is_mock": v.is_mock,
         "url": v.notice.url, "department": v.notice.department,
         "posted_at": v.notice.posted_at.isoformat() if v.notice.posted_at else None,
-        "category": m.category if m else "기타", "analysis_state": analysis_state(v),
+        "category": category_of(v), "analysis_state": analysis_state(v),
         "period": _period(v, now),
         "attachments": [{"filename": a.filename, "download_status": a.download_status,
                          "parse_status": a.parse_status} for a in v.attachments],
@@ -444,12 +453,17 @@ def run_tool(ctx: ToolContext, name: str, raw_args: dict[str, Any]) -> tuple[dic
 def set_user_profile(ctx: ToolContext, a: ProfileArgs) -> dict[str, Any]:
     proposed = a.model_dump(exclude_none=True)
     ok, rejected = grounded_fields(proposed, ctx.user_texts, ctx.school_names)
+    before = ctx.profile
     if ok:
         ctx.profile = ctx.profile.merged(UserProfile.model_validate(ok))
-    return {"saved_fields": sorted(ok), "rejected": rejected,
-            "profile_fields": ctx.profile.provided(),
-            "note": "사용자가 직접 말한 값만 저장함. 거부된 항목은 사용자에게 직접 확인해야 함."}
+    out = {"saved_fields": sorted(ok), "rejected": rejected,
+           "profile_fields": ctx.profile.provided(),
+           "note": "사용자가 직접 말한 값만 저장함. 거부된 항목은 사용자에게 직접 확인해야 함."}
+    if ctx.profile != before:
+        out["profile_changed"] = ("사용자 조건이 바뀌어 이전 지원 판정·검색 결과는 쓸 수 없음. "
+                                  "판정이 필요하면 check_eligibility를 다시 호출해야 함.")
+    return out
 
 
 __all__ = ["TOOL_DECLARATIONS", "ToolContext", "run_tool", "load_views", "judge", "notice_detail",
-           "NoticeView", "PROFILE_FIELDS", "analysis_state", "eligibility_limits", "resolve"]
+           "NoticeView", "PROFILE_FIELDS", "analysis_state", "category_of", "eligibility_limits", "resolve"]

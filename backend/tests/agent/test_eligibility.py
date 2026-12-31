@@ -260,5 +260,5 @@ def test_unresolved_modifier_keeps_whole_item_unknown(text, over):
     assert V([text], **over) == "unknown"
 
 
-def test_engine_version_r3():
-    assert ev(["재학생"], **CS3).engine_version == "elig-r3"
+def test_engine_version_r4():
+    assert ev(["재학생"], **CS3).engine_version == "elig-r4"

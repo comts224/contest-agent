@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 MB = 1024 * 1024
 
 # 추출 규칙이 바뀌면 올린다. parser_version이 달라진 첨부는 --outdated로 다시 파싱할 수 있다.
-RULES_VERSION = {"pdf": 1, "hwpx": 1, "unsupported": 1}
+RULES_VERSION = {"pdf": 1, "hwpx": 3, "unsupported": 1}
 
 
 @dataclass(frozen=True)

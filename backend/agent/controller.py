@@ -23,7 +23,7 @@ from typing import Any
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from backend.agent.answer import FinalAnswer, _digits, build_card, sanitize
+from backend.agent.answer import FinalAnswer, _digits, build_card, ground_dates, ground_mentions, sanitize
 from backend.agent.clock import ReferenceClock
 from backend.agent.profile import UserProfile
 from backend.agent.prompts import FINAL_DECLARATION, PROMPT_VERSION, build_system, wrap_tool_result
@@ -32,6 +32,32 @@ from backend.llm.client import LLMError
 
 HISTORY_TURNS = 4
 ALL_DECLARATIONS = TOOL_DECLARATIONS + [FINAL_DECLARATION]
+# 결과가 사용자 조건에 따라 달라지는 도구(지원 판정 포함). 조건이 바뀌면 같은 입력이라도 다시 실행하고,
+# 이전 조건으로 얻은 결과는 대화 기록에서 '이전 조건 기준(무효)'으로 바꿔 모델에 넘긴다.
+ELIG_NOTE = "지원 가능 여부는 각 공지 카드의 판정(규칙 엔진 결과)을 확인해 주세요."
+PROFILE_DEPENDENT = ("check_eligibility", "search_notices", "get_notice_detail")
+
+
+def profile_sig(profile: UserProfile) -> str:
+    return profile.model_dump_json(exclude_none=True, exclude_defaults=True)
+
+
+def mark_stale(entries: list[dict[str, Any]], profile: UserProfile) -> list[dict[str, Any]]:
+    """다른 사용자 조건으로 얻은 도구 결과를 '이전 조건 기준(무효)'으로 바꾼 사본(원본 기록은 그대로)."""
+    sig = profile_sig(profile)
+    out = []
+    for h in entries:
+        if h["role"] == "tool" and any(r.get("profile_sig") not in (None, sig) for r in h["results"]):
+            h = {**h, "results": [_stale_result(r) if r.get("profile_sig") not in (None, sig) else r
+                                  for r in h["results"]]}
+        out.append(h)
+    return out
+
+
+def _stale_result(r: dict[str, Any]) -> dict[str, Any]:
+    return {"id": r.get("id"), "name": r["name"], "response": wrap_tool_result({
+        "stale_profile": True,
+        "message": "이전 사용자 조건으로 얻은 결과라 지금은 쓸 수 없음(조건이 바뀜). 지원 판정·검색이 필요하면 도구를 다시 호출하세요."})}
 
 
 @dataclass
@@ -44,8 +70,9 @@ class AgentSession:
     user_texts: list[str] = field(default_factory=list)
     seen: set[str] = field(default_factory=set)
 
-    def history(self) -> list[dict[str, Any]]:
-        return [h for t in self.turns[-HISTORY_TURNS:] for h in t]
+    def history(self, profile: UserProfile | None = None) -> list[dict[str, Any]]:
+        """최근 대화 기록. 지금(profile)과 다른 사용자 조건으로 얻은 도구 결과(지원 판정 등)는 무효 표시로 바꾼다."""
+        return mark_stale([h for t in self.turns[-HISTORY_TURNS:] for h in t], profile or self.profile)
 
 
 @dataclass
@@ -84,6 +111,25 @@ _COMPLETE_CLAIM = re.compile(r"모두|전부|전체|빠짐없이|모든")
 def _zero_searches(trace: list[dict[str, Any]]) -> int:
     return sum(1 for t in trace if t.get("name") == "search_notices" and t.get("status") == "ok"
                and t.get("summary", {}).get("total_matched") == 0)
+
+
+def _searched_ids(trace: list[dict[str, Any]]) -> set[str]:
+    return {i for t in trace if t.get("name") == "search_notices" and t.get("status") == "ok"
+            for i in t.get("summary", {}).get("notice_ids", [])}
+
+
+def _card_digits(card: dict[str, Any]) -> set[str]:
+    """카드(코드가 DB로 채운 검증된 정보)의 숫자. LLM이 쓴 추천 이유는 넣지 않는다.
+    분석이 최신이 아니면(오래됨·실패·없음) 공지 ID와 제목의 숫자만."""
+    if card.get("analysis_state") != "fresh":
+        return _digits(card["notice_id"]) | _digits(card.get("title") or "")
+    elig = {k: v for k, v in (card.get("eligibility") or {}).items() if k != "engine_version"}
+    info = {k: card.get(k) for k in _CARD_INFO_KEYS} | {"eligibility": elig}
+    return _digits(json.dumps(info, ensure_ascii=False, default=str))
+
+
+# 숫자 근거로 쓰는 카드 항목(공지 정보). 링크 주소·엔진 버전·LLM 추천 이유는 넣지 않는다.
+_CARD_INFO_KEYS = ("notice_id", "title", "period", "required_documents", "apply_method", "capacity")
 
 
 def _last_search(trace: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -165,7 +211,7 @@ class Agent:
                                       mock=mock, profile_fields=ctx.profile.provided())
                 started = self.mono()
                 try:
-                    resp = self.client.chat(system, sess.history() + turn, ALL_DECLARATIONS,
+                    resp = self.client.chat(system, sess.history(ctx.profile) + mark_stale(turn, ctx.profile), ALL_DECLARATIONS,
                                             allowed=["final_answer"] if force_final else None, deadline=deadline)
                 except LLMError as e:
                     usage["llm_calls"] += 1
@@ -223,6 +269,8 @@ class Agent:
         cfg = self.config
         started = self.mono()
         key = c.name + ":" + json.dumps(c.args or {}, ensure_ascii=False, sort_keys=True)
+        if c.name in PROFILE_DEPENDENT:  # 사용자 조건이 바뀌면 같은 입력이라도 다른 호출이다(이전 판정 재사용 금지)
+            key += "|" + profile_sig(ctx.profile)
         entry: dict[str, Any] = {"step": len(trace) + 1, "type": "tool", "name": c.name}
         if self.mono() >= deadline:
             result, clean = {"error": "turn_timeout"}, None
@@ -253,14 +301,17 @@ class Agent:
         if "error" not in result:
             corpus.append(json.dumps(result, ensure_ascii=False, default=str))
             sess.seen |= _ids_in(result)
-        return {"id": c.id, "name": c.name, "response": wrap_tool_result(result)}
+        out = {"id": c.id, "name": c.name, "response": wrap_tool_result(result)}
+        if c.name in PROFILE_DEPENDENT:
+            out["profile_sig"] = profile_sig(ctx.profile)  # 어떤 사용자 조건으로 얻은 결과인지(모델에는 보내지 않음)
+        return out
 
     def _finish(self, ctx: ToolContext, sess: AgentSession, final: FinalAnswer, corpus: list[str],
                 trace: list[dict[str, Any]], usage: dict[str, int], model_name: str | None) -> AgentResult:
         cfg = self.config
-        digits = set().union(*(_digits(x) for x in corpus))
-        message, removed = sanitize(final.message, digits)
-        dropped, cards, used = [], [], set()
+        titles = {v.key: v.notice.title for v in load_views(ctx.session, cfg.enabled_sources)}
+        # 1) 카드: 이 세션에서 도구 결과로 확인한 공지만, 지금 DB에서 다시 읽어 구성한다
+        dropped, cards, reasons, used = [], [], [], set()
         for r in final.recommendations:
             v = resolve(ctx.session, cfg.enabled_sources, r.notice_id)
             if v is None or v.key not in sess.seen:
@@ -269,22 +320,43 @@ class Agent:
             if v.key in used:
                 continue
             used.add(v.key)
-            reason, rm = sanitize(r.reason, digits)
+            cards.append(build_card(ctx, v, None))
+            reasons.append(r.reason)
+        # 2) 문장 숫자 검사의 근거: 이번 질문의 도구 결과·사용자 메시지 + 이번 답변 카드의 검증된 정보.
+        #    이전 질문에서 조회한 공지를 후속 질문에서 다시 안내할 수 있게 하되, 세션의 숫자 전체가 아니라
+        #    지금 카드로 보여 주는 공지의 정보(현재 DB 기준)만 인정한다. 분석이 오래됐거나 실패한 공지는
+        #    공지 ID·제목의 숫자만 인정한다(바뀐 원문의 옛 분석 값을 문장으로 확정하지 않음).
+        digits = set().union(*(_digits(x) for x in corpus), *(_card_digits(c) for c in cards))
+
+        def check(text: str, own: dict[str, Any] | None = None) -> tuple[str, list[dict[str, str]]]:
+            t1, r1 = sanitize(text, digits)
+            t2, r2 = ground_mentions(t1, titles, sess.seen)  # 결과에 없는 공지를 언급한 문장 제거
+            t3, r3 = ground_dates(t2, cards, own)  # 언급한 공지의 신청 기간과 다른 날짜를 말한 문장 제거
+            return t3, r1 + r2 + r3
+        message, removed = check(final.message)
+        if cards and any(r["why"].startswith("지원 가능 여부 단정") for r in removed):
+            # 판정을 단정한 문장을 지운 자리에는 코드가 만든 안내만 넣는다(LLM 문장은 엔진 판정을 대신하지 못함)
+            message = (message + " " + ELIG_NOTE).strip()
+        for card, raw in zip(cards, reasons):
+            reason, rm = check(raw, card)
             removed += rm
-            cards.append(build_card(ctx, v, reason))
+            card["reason"] = reason or None
         follow = []
         for q in final.follow_up_questions:
-            q2, rm = sanitize(q, digits)
+            q2, rm = check(q)
             removed += rm
             if q2:
                 follow.append(q2)
         coverage = None
         last = _last_search(trace)
+        multi = False
         if last is not None:
             shown_ids = {c["notice_id"] for c in cards}
             complete = (last["total_matched"] == last["returned"] and set(last["notice_ids"]) <= shown_ids)
             coverage = {"total_matched": last["total_matched"], "shown": len(cards), "complete": complete}
-            if cards and not complete:  # 일부만 보여 주면서 '전체·모두'라고 안내하는 문장은 지운다
+            # 카드가 마지막 검색 밖(앞선 검색·조회)에서도 나왔으면 마지막 검색 건수로 '전체'를 말할 수 없다
+            multi = bool(cards) and not shown_ids <= set(last["notice_ids"])
+            if cards and (not complete or multi):  # 일부만 보여 주면서 '전체·모두'라고 안내하는 문장은 지운다
                 kept = []
                 for snt in re.split(r"(?<=[.!?。])\s+|\n+", message):
                     if snt.strip() and _COMPLETE_CLAIM.search(snt):
@@ -295,8 +367,13 @@ class Agent:
         if not message:
             message = "아래 카드의 공지 정보를 확인해 주세요." if cards else "조건에 맞는 공지를 찾지 못했습니다."
         if coverage and cards:
-            line = (f"검색 결과 {coverage['total_matched']}건을 모두 표시합니다." if coverage["complete"] else
-                    f"검색 결과 {coverage['total_matched']}건 중 {coverage['shown']}건을 표시합니다.")
+            if multi:
+                n_all = len(_searched_ids(trace) | {c["notice_id"] for c in cards})
+                line = f"검색·조회로 확인한 공지 {n_all}건 중 {coverage['shown']}건을 표시합니다."
+            elif coverage["complete"]:
+                line = f"검색 결과 {coverage['total_matched']}건을 모두 표시합니다."
+            else:
+                line = f"검색 결과 {coverage['total_matched']}건 중 {coverage['shown']}건을 표시합니다."
             message = f"{line}\n{message}"
         trace.append({"step": len(trace) + 1, "type": "final", "status": "ok",
                       "recommended": [c["notice_id"] for c in cards], "dropped_notice_ids": dropped,

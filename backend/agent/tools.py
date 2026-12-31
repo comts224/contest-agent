@@ -90,7 +90,7 @@ TOOL_DECLARATIONS: list[dict[str, Any]] = [
                     "'N월에 신청할 수 있는'은 open_from/open_to(신청 기간이 겹침), 'N월에 마감하는'은 deadline_from/deadline_to(마감일)로 구분한다. "
                     "기간 조건을 쓸 때는 status를 비워 둔다(기간과 기준 시각으로 상태가 정해지고, 이미 마감된 공지는 범위 전체가 과거일 때만 포함).",
      "parameters": {"type": "object", "additionalProperties": False, "properties": {
-         "keywords": {"type": "string", "description": "제목·요약에서 찾을 낱말(공백으로 구분, 50자 이내)"},
+         "keywords": {"type": "string", "description": "제목·요약·본문에서 찾을 낱말(공백으로 구분, 50자 이내)"},
          "categories": {"type": "array", "items": {"type": "string", "enum": _CAT}},
          "status": {"type": "array", "items": {"type": "string", "enum": list(STATUSES)},
                     "description": "open=모집 중, upcoming=모집 예정, closed=마감, rolling=상시, unknown_period=기간 미확인"},
@@ -253,21 +253,97 @@ def _base(ctx: ToolContext, views: list[NoticeView] | None = None) -> dict[str, 
             **({"mock_data": True, "mock_notice": "가상 데이터: 개발·시연용으로 창작한 공지"} if mock else {})}
 
 
+# 검색 동의어(기본 표현). 낱말 하나를 같은 뜻의 표현 중 하나라도 있으면 맞는 것으로 넓힐 뿐,
+# 사용자가 준 낱말을 지우거나 다른 조건으로 바꾸지 않는다(여러 낱말은 계속 모두 맞아야 함).
+SYNONYM_GROUPS: tuple[tuple[str, ...], ...] = (
+    ("ai", "인공지능"),
+    ("공모전", "경진대회", "공모", "챌린지", "콘테스트"),
+    ("장학", "장학금", "장학생"),
+    ("취업", "채용", "구직"),
+    ("인턴", "인턴십", "현장실습"),
+    ("소프트웨어", "sw"),
+    ("코딩", "프로그래밍"),
+    ("창업", "스타트업"),
+    ("해외", "글로벌"),
+    ("봉사", "자원봉사"),
+)
+
+
+def expand_term(term: str) -> tuple[str, ...]:
+    """낱말 → (원래 낱말, 동의어...). 동의어 표에 없으면 원래 낱말만."""
+    t = term.lower()
+    for g in SYNONYM_GROUPS:
+        if t in g:
+            return (t, *(x for x in g if x != t))
+    return (t,)
+
+
+# 검색 낱말을 글자로 품지만 뜻이 다른 낱말(이 낱말 안에서만 나오면 일치로 보지 않음)
+FALSE_FRIENDS: dict[str, tuple[str, ...]] = {
+    "공모": ("공모주",),
+    "장학": ("장학사",),
+}
+
+
+def _contains(text: str, term: str) -> bool:
+    if re.fullmatch(r"[a-z0-9]+", term):  # 영문 약어(ai·sw)는 다른 영단어 속 글자와 섞이지 않게 경계를 본다
+        return re.search(rf"(?<![a-z]){re.escape(term)}(?![a-z])", text) is not None
+    if term in text:
+        friends = FALSE_FRIENDS.get(term)
+        if not friends:
+            return True
+        masked = text
+        for f in friends:
+            masked = masked.replace(f, " ")
+        return term in masked
+    # 띄어쓰기 차이('코딩테스트' ↔ '코딩 테스트')는 같은 말로 본다(한글 낱말)
+    nospace = re.sub(r"\s+", "", term)
+    return len(nospace) >= 2 and nospace in re.sub(r"\s+", "", text)
+
+
+_SYN_WORDS = sorted({w for g in SYNONYM_GROUPS for w in g if re.search(r"[가-힣]", w) and len(w) >= 2}, key=len, reverse=True)
+
+
+def split_terms(keywords: str | None) -> list[str]:
+    """검색 낱말 나누기: 공백 외에 영문·한글이 붙은 말('AI공모전')과 동의어 표의 낱말로 끝나는 합성어
+    ('인공지능공모전')도 나눈다. 나눈 낱말도 모두 맞아야 한다(사용자가 준 조건을 넓히지 않음)."""
+    out: list[str] = []
+    for raw in re.split(r"\s+", (keywords or "").lower()):
+        for part in re.sub(r"(?<=[a-z])(?=[가-힣])|(?<=[가-힣])(?=[a-z])", " ", raw).split():
+            for w in _SYN_WORDS:
+                if part != w and part.endswith(w) and len(part) - len(w) >= 2:
+                    out += [part[: -len(w)], w]
+                    break
+            else:
+                out.append(part)
+    return [t for t in out if t]
+
+
 def _kw_score(v: NoticeView, terms: list[str]) -> int:
     title = v.notice.title.lower()
     summary = ((v.meta.summary if v.meta else None) or "").lower()
     body = v.notice.body_text.lower()
     score = 0
     for t in terms:
-        if t in title:
+        variants = expand_term(t)
+        if any(_contains(title, x) for x in variants):
             score += 3
-        elif t in summary:
+        elif any(_contains(summary, x) for x in variants):
             score += 2
-        elif t in body:
+        elif any(_contains(body, x) for x in variants):
             score += 1
         else:
-            return 0  # 모든 낱말이 있어야 한다
+            return 0  # 모든 낱말(또는 그 동의어)이 있어야 한다
     return score
+
+
+def category_of(v: NoticeView) -> str:
+    """분류: 분석 결과의 분류(수집한 사이트 분류에서 온 값). 아직 분석하지 않은 공지는 수집한 사이트 분류를
+    그대로 쓴다(허용 분류가 아니면 '기타'). AI가 분류를 정하지 않는다는 원칙은 같다."""
+    if v.meta is not None and v.meta.category:
+        return v.meta.category
+    site = v.notice.site_category
+    return site if site in CATEGORIES else "기타"
 
 
 _ORDER = {"open": 0, "rolling": 1, "upcoming": 2, "unknown_period": 3, "closed": 4}
@@ -284,11 +360,11 @@ def search_notices(ctx: ToolContext, a: SearchArgs) -> dict[str, Any]:
     statuses = set(a.status) if explicit else (set(STATUSES) if dated else set(DEFAULT_STATUSES))
     window_end = min(x for x in (a.deadline_to, a.open_to, date.max) if x)
     drop_closed = dated and not explicit and window_end >= today
-    terms = [t.lower() for t in re.split(r"\s+", a.keywords or "") if t]
+    terms = split_terms(a.keywords)
     has_profile = bool(ctx.profile.provided())
     rows, skipped = [], {"status": 0, "deadline_unknown": 0, "period_unknown": 0, "ineligible": 0}
     for v in views:
-        if a.categories and (v.meta.category if v.meta else "기타") not in a.categories:
+        if a.categories and category_of(v) not in a.categories:
             continue
         score = _kw_score(v, terms) if terms else 1
         if score == 0:
@@ -316,7 +392,7 @@ def search_notices(ctx: ToolContext, a: SearchArgs) -> dict[str, Any]:
         if p["status"] not in statuses:
             skipped["status"] += 1
             continue
-        row = {"notice_id": v.key, "title": v.notice.title, "category": v.meta.category if v.meta else "기타",
+        row = {"notice_id": v.key, "title": v.notice.title, "category": category_of(v),
                "is_mock": v.is_mock, "analysis_state": analysis_state(v),
                **{k: p[k] for k in ("status", "status_label", "apply_start", "apply_end", "end_time",
                                     "end_time_specified") if k in p}}
@@ -351,7 +427,7 @@ def notice_detail(ctx: ToolContext, v: NoticeView) -> dict[str, Any]:
         **_base(ctx, [v]), "notice_id": v.key, "title": v.notice.title, "is_mock": v.is_mock,
         "url": v.notice.url, "department": v.notice.department,
         "posted_at": v.notice.posted_at.isoformat() if v.notice.posted_at else None,
-        "category": m.category if m else "기타", "analysis_state": analysis_state(v),
+        "category": category_of(v), "analysis_state": analysis_state(v),
         "period": _period(v, now),
         "attachments": [{"filename": a.filename, "download_status": a.download_status,
                          "parse_status": a.parse_status} for a in v.attachments],
@@ -412,12 +488,17 @@ def run_tool(ctx: ToolContext, name: str, raw_args: dict[str, Any]) -> tuple[dic
 def set_user_profile(ctx: ToolContext, a: ProfileArgs) -> dict[str, Any]:
     proposed = a.model_dump(exclude_none=True)
     ok, rejected = grounded_fields(proposed, ctx.user_texts, ctx.school_names)
+    before = ctx.profile
     if ok:
         ctx.profile = ctx.profile.merged(UserProfile.model_validate(ok))
-    return {"saved_fields": sorted(ok), "rejected": rejected,
-            "profile_fields": ctx.profile.provided(),
-            "note": "사용자가 직접 말한 값만 저장함. 거부된 항목은 사용자에게 직접 확인해야 함."}
+    out = {"saved_fields": sorted(ok), "rejected": rejected,
+           "profile_fields": ctx.profile.provided(),
+           "note": "사용자가 직접 말한 값만 저장함. 거부된 항목은 사용자에게 직접 확인해야 함."}
+    if ctx.profile != before:
+        out["profile_changed"] = ("사용자 조건이 바뀌어 이전 지원 판정·검색 결과는 쓸 수 없음. "
+                                  "판정이 필요하면 check_eligibility를 다시 호출해야 함.")
+    return out
 
 
 __all__ = ["TOOL_DECLARATIONS", "ToolContext", "run_tool", "load_views", "judge", "notice_detail",
-           "NoticeView", "PROFILE_FIELDS", "analysis_state", "eligibility_limits", "resolve"]
+           "NoticeView", "PROFILE_FIELDS", "analysis_state", "category_of", "eligibility_limits", "resolve"]

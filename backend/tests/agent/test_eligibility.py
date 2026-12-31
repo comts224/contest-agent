@@ -164,3 +164,101 @@ def test_duplicate_items_across_sources_counted_once():
 ])
 def test_parse_kinds(text, expected):
     assert kinds(text) == expected
+
+
+# ── elig-r3: 제외·부정·포함, AND/OR, 성적 범위, 학과 표, 미해석 표현 안전장치 ─────────────────
+# (평가 사례 파일과 다른 표현을 쓴다. 기대값은 판정 원칙에서 나온다.)
+
+def V(texts, **over):
+    return ev(texts, **{**CS3, **over}).verdict
+
+
+@pytest.mark.parametrize("text,year,expected", [
+    ("2, 3학년 학생", 3, "eligible"), ("2, 3학년 학생", 4, "ineligible"),
+    ("1학년·2학년 재학생", 3, "ineligible"), ("3학년과 4학년", 4, "eligible"),
+])
+def test_year_lists_are_sets_not_last_year(text, year, expected):
+    assert V([text], year=year) == expected
+
+
+@pytest.mark.parametrize("text,year,expected", [
+    ("3학년은 신청 불가", 3, "ineligible"), ("3학년은 신청 불가", 2, "eligible"),
+    ("2학년을 제외한 학부생", 2, "ineligible"), ("2학년을 제외한 학부생", 4, "eligible"),
+])
+def test_year_exclusion_is_not_read_as_only(text, year, expected):
+    assert V([text], year=year) == expected
+
+
+@pytest.mark.parametrize("text,enrollment,expected", [
+    ("졸업생 지원 불가", "재학", "eligible"), ("졸업생 지원 불가", "졸업", "ineligible"),
+    ("휴학생은 참여할 수 없음", "휴학", "ineligible"), ("휴학생은 참여할 수 없음", "재학", "eligible"),
+    ("졸업생도 참여 가능", "재학", "eligible"), ("졸업생도 참여 가능", "졸업", "eligible"),
+    ("졸업생도 참여 가능", "휴학", "ineligible"),
+])
+def test_enrollment_negation_and_also(text, enrollment, expected):
+    assert V([text], enrollment=enrollment) == expected
+
+
+def test_degree_exclusion():
+    assert V(["학부생은 제외"], degree="학부") == "ineligible"
+    assert V(["학부생은 제외"], degree="대학원", year=None) == "eligible"
+
+
+@pytest.mark.parametrize("text,scores,expected", [
+    ("TOEFL 90 이상과 IELTS 6.5 이상", [("TOEFL", 95), ("IELTS", 7)], "eligible"),
+    ("TOEFL 90 이상과 IELTS 6.5 이상", [("TOEFL", 95)], "unknown"),
+    ("TOEFL 90 이상과 IELTS 6.5 이상", [("TOEFL", 95), ("IELTS", 6)], "ineligible"),
+    ("TEPS 300 이상 또는 TOEIC 650 이상", [("TOEIC", 700)], "eligible"),
+    ("TEPS 300 이상 또는 TOEIC 650 이상", [("TOEIC", 600), ("TEPS", 250)], "ineligible"),
+    ("TOEIC 700 이상 및 TOEFL 80 이상 또는 IELTS 6.0 이상", [("TOEIC", 900)], "unknown"),
+])
+def test_language_and_or(text, scores, expected):
+    ls = [{"test": t, "score": s} for t, s in scores]
+    assert V([text], language_scores=ls) == expected
+
+
+def test_generic_language_requirement_is_not_dropped():
+    assert V(["어학 성적 소지자"]) == "unknown"
+    assert V(["어학 성적 소지자"], language_scores=[{"test": "TOEIC", "score": 500}]) == "eligible"
+
+
+@pytest.mark.parametrize("text,gpa,expected", [
+    ("직전 학기 평점평균 3.2 이상", 3.5, "eligible"), ("직전 학기 평점평균 3.2 이상", 3.0, "ineligible"),
+    ("평균 평점 3.2 이상", 4.0, "unknown"), ("누적 평점평균 3.2 이상", 4.0, "unknown"),
+    ("졸업 평점 3.0 이상", 4.0, "unknown"), ("직전 학기 평점 3.0/4.3 이상", 4.0, "unknown"),
+])
+def test_gpa_scope_is_not_guessed(text, gpa, expected):
+    assert V([text], gpa=gpa) == expected
+
+
+def test_graduation_window_means_graduates():
+    assert V(["졸업 후 5년 이내"]) == "ineligible"
+    assert V(["재학생 및 졸업 후 1년 이내 졸업생"], enrollment="졸업", graduation="2026-02") == "eligible"
+
+
+def test_department_table_is_exact_not_substring():
+    from backend.agent.departments import college_of_department, groups_of_department
+    assert groups_of_department("물리치료학과") == set() and college_of_department("수학교육과") is None
+    assert "이공계열" in groups_of_department("기계공학과") and college_of_department("경영학과") == "경상대학"
+    assert V(["이공계열 학부생"], department="물리치료학과") == "unknown"
+    assert V(["인문대학 소속 학생"], department="국어국문학과") == "eligible"
+    assert V(["인문대학 소속 학생"]) == "ineligible"
+    assert V(["간호대학 학생"]) == "unknown"  # 표에 없는 단과대학은 해석하지 않음
+
+
+@pytest.mark.parametrize("text", ["전공 구분 없음", "전공에 관계없이 참여", "모든 전공 학생"])
+def test_no_major_limit_phrases(text):
+    assert V([text], department="경영학과") == "eligible"
+
+
+@pytest.mark.parametrize("text,over", [
+    ("2학년 이상(편입생은 제외)", {"year": 1}),      # 해석 못 한 제외 표현 → 학년 미달이어도 단정하지 않음
+    ("재학생(단, 휴학 예정자 포함)", {}),
+    ("3학년 이상 (외국인 유학생 불가)", {}),
+])
+def test_unresolved_modifier_keeps_whole_item_unknown(text, over):
+    assert V([text], **over) == "unknown"
+
+
+def test_engine_version_r5():
+    assert ev(["재학생"], **CS3).engine_version == "elig-r5"

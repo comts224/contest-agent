@@ -220,19 +220,19 @@ React 화면 개발용 문서입니다. 서버 코드는 `backend/api/app.py`, �
   "grounding": {"dropped_notice_ids": [], "removed_sentences": []},
   "profile_fields": ["department", "year", "enrollment", "degree", "school_member"],
   "model": "gemini-3.5-flash-lite",
-  "prompt_version": "agent-v2"
+  "prompt_version": "agent-v3"
 }
 ```
 
 | 필드 | 화면 사용 |
 |---|---|
 | `status` | `ok`가 아니면(`limit`·`timeout`·`llm_error`) `message`에 안내 문장이 들어 있고 `cards`는 빈 배열입니다(HTTP 200). |
-| `message` | 답변 문장. 첫 줄은 시스템이 만든 건수 안내("검색 결과 N건 중 M건을 표시합니다.")입니다. 줄바꿈(`\n`)을 유지해 표시하세요. |
+| `message` | 답변 문장. 첫 줄은 시스템이 만든 건수 안내("검색 결과 N건 중 M건을 표시합니다." — 여러 번 검색했으면 "검색·조회로 확인한 공지 N건 중 M건을 표시합니다.")입니다. 줄바꿈(`\n`)을 유지해 표시하세요. AI 문장이 지원 가능 여부를 단정해 지워진 경우 시스템 안내 "지원 가능 여부는 각 공지 카드의 판정(규칙 엔진 결과)을 확인해 주세요."가 붙습니다. |
 | `cards` | 추천 공지(최대 10개). 기간·서류·판정·링크는 모두 도구 결과로 **코드가 채운 값**입니다. |
 | `follow_up_questions` | 판정에 필요한 추가 질문(최대 3개). 버튼·안내로 표시. |
 | `coverage` | 마지막 검색의 전체 건수(`total_matched`)와 표시 건수(`shown`). `complete: false`면 "일부만 표시" 표시. 검색이 없었으면 `null`. |
 | `trace` | 도구 호출 과정(시연용 시각화). `type`: `llm`(AI 판단 단계)·`tool`(실행한 도구)·`final`. 사용자 조건 값은 들어 있지 않습니다(`set_user_profile`은 항목 이름만). |
-| `grounding` | 근거 검증 결과. `removed_sentences`는 지워진 AI 문장과 사유(판정 단정·도구 결과에 없는 숫자·일부 표시인데 전체라고 함). |
+| `grounding` | 근거 검증 결과. `removed_sentences`는 지워진 AI 문장과 사유(판정 단정·도구 결과에 없는 숫자·일부 표시인데 전체라고 함·검색 결과에 없는 공지 언급). |
 | `usage` | 이 질문의 AI 호출·도구 호출·토큰 수 |
 
 trace의 `tool.name` 값: `search_notices`(공지 검색), `get_notice_detail`(공지 상세), `check_eligibility`(지원 판정), `set_user_profile`(대화에서 말한 조건 저장).
@@ -244,8 +244,8 @@ trace의 `tool.name` 값: `search_notices`(공지 검색), `get_notice_detail`(�
 
 | 파라미터 | 설명 |
 |---|---|
-| `keywords` | 제목·요약에서 찾을 낱말(공백 구분, 50자 이내, 모든 낱말 포함) |
-| `categories` | `공모전`·`장학`·`비교과`·`취업`·`교육`·`기타` |
+| `keywords` | 제목·요약·본문에서 찾을 낱말(공백 구분, 50자 이내, 모든 낱말 포함. 제목 일치가 가장 앞에 온다). 기본 동의어(AI·인공지능, 공모전·경진대회 등)도 함께 찾는다. 띄어쓰기 차이('코딩테스트'↔'코딩 테스트')는 같은 말로 보고, 영문·한글이 붙은 말('AI공모전')과 동의어 낱말로 끝나는 합성어는 나눠 모두 찾는다. 뜻이 다른 낱말 속 글자('공모주'의 공모)는 일치로 보지 않는다 |
+| `categories` | `공모전`·`장학`·`비교과`·`취업`·`교육`·`기타`. 분류는 수집한 사이트 분류이며, 아직 분석하지 않은 공지(`analysis_state: missing`)도 사이트 분류로 거른다(허용 분류가 아니면 `기타`) |
 | `status` | `open`·`upcoming`·`closed`·`rolling`·`unknown_period`. 비우면 기본 `open`·`rolling`·`unknown_period` |
 | `open_from`, `open_to` | **이 기간에 신청할 수 있는** 공지(신청 기간이 겹침) |
 | `deadline_from`, `deadline_to` | **이 기간에 마감하는** 공지 |
@@ -306,7 +306,7 @@ trace의 `tool.name` 값: `search_notices`(공지 검색), `get_notice_detail`(�
       {"condition": "재학 상태: 재학 (제외: 휴학)", "result": "pass", "reason": "재학생 포함", "user_value": "재학", "source": "body"},
       {"condition": "학위 과정: 학부", "result": "pass", "reason": "대상 과정", "user_value": "학부", "source": "body"}
     ],
-    "missing_info": [], "preferences": [], "limits": [], "notes": [], "engine_version": "elig-r2"
+    "missing_info": [], "preferences": [], "limits": [], "notes": [], "engine_version": "elig-r3"
   },
   "required_documents": {"status": "confirmed", "none_required": false,
                          "items": ["참가신청서(첨부 양식)", "아이디어 기획서(5쪽 이내, PDF)", "개인정보 수집·이용 동의서"],

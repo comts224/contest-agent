@@ -22,7 +22,7 @@ def test_six_real_hwpx_exist():
 @pytest.mark.parametrize("path", real_files("hwpx"), ids=lambda p: f"{p.parent.name}/{p.name}")
 def test_real_hwpx_extracts_every_line_exactly(path):
     r = parse_hwpx(path.read_bytes())
-    assert r.status == "ok" and r.reasons == [] and r.parser_version == "hwpx:r1"
+    assert r.status == "ok" and r.reasons == [] and r.parser_version == "hwpx:r3"
     assert norm_lines(r.text) == norm_lines(expected_text(path.parent.name, path.name))
 
 
@@ -37,7 +37,9 @@ def test_paragraphs_line_breaks_and_tables():
     assert r.status == "ok"
     assert r.text.splitlines() == [
         "제목 문단", "첫 줄", "둘째 줄",
-        "[표]", "구분 | 내용", "자격 | 재학생 3학년 이상", "서류 | [표] 신청서 성적증명서",
+        # 한 칸에 문단이 여럿이면 ' / '로 잇고, 표 안의 표는 표시만 남기고 바깥 표 다음에 행 구조 그대로 쓴다
+        "[표]", "구분 | 내용", "자격 | 재학생 / 3학년 이상", "서류 | [안쪽 표 1]",
+        "[안쪽 표 1]", "[표]", "신청서", "성적증명서",
         "표 다음 문단",
     ]
 

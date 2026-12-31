@@ -40,6 +40,31 @@ _PROFILE_TERM = re.compile(r"학과|학부|전공|학년|재학|휴학|졸업|�
                            r"평점|학점|^\d+(?:\.\d+)?(?:점|학년)?$", re.IGNORECASE)
 
 
+# 사용자 발화에서 본인 자격 낱말을 찾는 후보 규칙(최종 판단은 _classify가 'self'일 때만). 너무 넓은 말은 뺀다.
+_SELF_CAND = re.compile(r"(?<![가-힣A-Za-z0-9])([가-힣A-Za-z0-9]{2,}?)"
+                        r"(?=이라서|라서|인데|이고|이며|이에요|예요|이예요|입니다|이야(?!기)|이거든|이니까|이면서)")
+_TOO_BROAD_SELF = frozenset({"학생", "대학생", "학부생", "사람", "저는", "제가"})
+_HEAD_NOUNS = frozenset({"출신", "가정", "가구", "계층"})
+
+
+def self_terms(text: str) -> list[str]:
+    """발화에서 사용자가 자기 자신에 대해 말한 자격 낱말('저는 저소득층인데' → 저소득층).
+    같은 발화에서 '대상·만·필요' 등 필수로도 말했거나 부정·가정·다른 사람 이야기면 넣지 않는다(_classify 기준)."""
+    out: list[str] = []
+    for m in _SELF_CAND.finditer(text or ""):
+        term = m.group(1)
+        if term in _HEAD_NOUNS:  # '다문화가정 출신이라서' → 앞 낱말이 자격
+            prev = re.findall(r"[가-힣A-Za-z0-9]{2,}", (text or "")[:m.start()])
+            if not prev:
+                continue
+            term = prev[-1]
+        if term in GENERIC_TERMS or term in _TOO_BROAD_SELF or term in out:
+            continue
+        if _classify(text, term) == "self":
+            out.append(term)
+    return out
+
+
 def profile_expressible(term: str) -> bool:
     return bool(_PROFILE_TERM.search(term))
 

@@ -25,9 +25,10 @@ from sqlalchemy.orm import Session
 
 from backend.agent.answer import FinalAnswer, _digits, build_card, ground_dates, ground_mentions, sanitize
 from backend.agent.clock import ReferenceClock
+from backend.agent.intent import profile_expressible, self_terms
 from backend.agent.profile import UserProfile
 from backend.agent.prompts import FINAL_DECLARATION, PROMPT_VERSION, build_system, wrap_tool_result
-from backend.agent.tools import TOOL_DECLARATIONS, ToolContext, load_views, resolve, run_tool
+from backend.agent.tools import TOOL_DECLARATIONS, ToolContext, keyword_score, load_views, resolve, run_tool
 from backend.llm.client import LLMError
 
 HISTORY_TURNS = 4
@@ -144,6 +145,15 @@ FALLBACK = {
     "timeout": "요청 처리 시간이 제한(60초)을 넘어 중단했습니다. 잠시 후 다시 시도해 주세요.",
     "llm_error": "AI 응답을 받지 못해 답변을 만들 수 없습니다. 확인되지 않은 정보는 제공하지 않습니다.",
 }
+
+
+MAX_CARDS = 10
+SUPPLEMENT_REASON = "말씀하신 본인 조건과 직접 관련이 없는 일반 공지로, 검색 결과에서 함께 표시합니다."
+
+
+def supplement_note(n: int) -> str:
+    """코드가 일반 공지를 카드에 더했을 때의 안내(코드가 만든 문장)."""
+    return f"말씀하신 본인 조건과 직접 관련이 없는 일반 공지 {n}건도 함께 표시합니다."
 
 
 def relaxed_note(terms: list[str]) -> str:
@@ -319,6 +329,40 @@ class Agent:
             out["profile_sig"] = profile_sig(ctx.profile)  # 어떤 사용자 조건으로 얻은 결과인지(모델에는 보내지 않음)
         return out
 
+    def _supplement_general(self, ctx: ToolContext, sess: AgentSession, trace: list[dict[str, Any]],
+                            cards: list[dict[str, Any]], reasons: list[str | None], used: set[str]) -> int:
+        """본인 자격을 말한 것만으로 그 자격과 관계없는 일반 공지가 추천에서 빠지지 않게 한다(최소 안전장치).
+
+        이번 발화에서 코드가 사용자 조건 칸에 없는 본인 자격 낱말을 찾았고(필수 조건으로 말한 낱말은 제외), 이번 질문의 마지막 검색 결과에
+        그 낱말이 없는 공지가 카드에 없으면, 검색 순서대로 카드 뒤에 더한다. 검색 결과(필수 조건을 만족한 공지)만 쓰고,
+        규칙 엔진이 지원 불가로 판정한 공지는 더하지 않으며, 카드 상한(10)을 넘기지 않는다. 더한 건수를 돌려준다.
+        """
+        # 사용자 조건 칸으로 나타낼 수 있는 자격(학과·학년·재학 등)은 규칙 엔진이 카드에서 판정하므로 대상이 아니다.
+        # 칸이 없는 자격(소득 등)만: 모델이 그 자격을 선호 조건처럼 써서 일반 공지를 모두 빼는 것을 막는다.
+        found = self_terms(ctx.user_texts[-1] if ctx.user_texts else "")
+        terms = list(dict.fromkeys([t for t in found if not profile_expressible(t)] + ctx.relaxed_self_terms))
+        last = _last_search(trace)
+        if not terms or last is None:
+            return 0
+        added = 0
+        for nid in last["notice_ids"]:
+            if len(cards) >= MAX_CARDS:
+                break
+            v = resolve(ctx.session, self.config.enabled_sources, nid)
+            if v is None or v.key in used or v.key not in sess.seen:
+                continue
+            if any(keyword_score(v, [t.lower()]) for t in terms):
+                continue  # 본인 자격 낱말이 있는 공지(자격 맞춤 공지)는 모델의 선택을 따른다
+            card = build_card(ctx, v, None)
+            if card["eligibility"]["verdict"] == "ineligible":
+                continue
+            used.add(v.key)
+            card["_supplemented"] = True  # 이유는 코드 문장이라 LLM 문장 검사를 거치지 않는다(아래에서 채움)
+            cards.append(card)
+            reasons.append(None)
+            added += 1
+        return added
+
     def _finish(self, ctx: ToolContext, sess: AgentSession, final: FinalAnswer, corpus: list[str],
                 trace: list[dict[str, Any]], usage: dict[str, int], model_name: str | None) -> AgentResult:
         cfg = self.config
@@ -335,6 +379,7 @@ class Agent:
             used.add(v.key)
             cards.append(build_card(ctx, v, None))
             reasons.append(r.reason)
+        supplemented = self._supplement_general(ctx, sess, trace, cards, reasons, used) if cards else 0
         # 2) 문장 숫자 검사의 근거: 이번 질문의 도구 결과·사용자 메시지 + 이번 답변 카드의 검증된 정보.
         #    이전 질문에서 조회한 공지를 후속 질문에서 다시 안내할 수 있게 하되, 세션의 숫자 전체가 아니라
         #    지금 카드로 보여 주는 공지의 정보(현재 DB 기준)만 인정한다. 분석이 오래됐거나 실패한 공지는
@@ -351,6 +396,9 @@ class Agent:
             # 판정을 단정한 문장을 지운 자리에는 코드가 만든 안내만 넣는다(LLM 문장은 엔진 판정을 대신하지 못함)
             message = (message + " " + ELIG_NOTE).strip()
         for card, raw in zip(cards, reasons):
+            if card.pop("_supplemented", False):
+                card["reason"] = SUPPLEMENT_REASON
+                continue
             reason, rm = check(raw, card)
             removed += rm
             card["reason"] = reason or None
@@ -381,6 +429,8 @@ class Agent:
             message = "아래 카드의 공지 정보를 확인해 주세요." if cards else "조건에 맞는 공지를 찾지 못했습니다."
         if ctx.relaxed_self_terms:
             message = (message + " " + relaxed_note(ctx.relaxed_self_terms)).strip()
+        if supplemented:
+            message = (message + " " + supplement_note(supplemented)).strip()
         if coverage and cards:
             if multi:
                 n_all = len(_searched_ids(trace) | {c["notice_id"] for c in cards})
@@ -392,6 +442,7 @@ class Agent:
             message = f"{line}\n{message}"
         trace.append({"step": len(trace) + 1, "type": "final", "status": "ok",
                       "recommended": [c["notice_id"] for c in cards], "dropped_notice_ids": dropped,
+                      "supplemented": supplemented,
                       "removed_sentences": len(removed)})
         return AgentResult(status="ok", message=message, cards=cards, follow_up_questions=follow,
                            reference=cfg.clock.describe(), trace=trace, usage=usage,

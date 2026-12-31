@@ -225,7 +225,7 @@ React 화면 개발용 문서입니다. 서버 코드는 `backend/api/app.py`, �
   "grounding": {"dropped_notice_ids": [], "removed_sentences": []},
   "profile_fields": ["department", "year", "enrollment", "degree", "school_member"],
   "model": "gemini-3.5-flash-lite",
-  "prompt_version": "agent-v4"
+  "prompt_version": "agent-v5"
 }
 ```
 
@@ -244,6 +244,7 @@ trace의 `tool.name` 값: `search_notices`(공지 검색), `get_notice_detail`(�
 도구 오류는 `status: "error"`, `summary.error`에 코드(`search_retry_limit` 등)가 들어갑니다.
 
 - **검색 낱말 의도 확인**: 질문 API의 Agent 검색은 모델이 고른 낱말을 사용자 발화로 다시 확인해, 본인 자격('저는 ○○인데')·관심 분야·일반 낱말('프로그램' 등)로 검색을 좁히지 않습니다('○○ 대상'·'~만'은 그대로 필수). 이때 search 단계 `summary`에 `relaxed_terms`(종류별 개수, 예: `{"self": 1}`)가 붙고, 사용자 조건 칸에 없는 본인 자격이면 `message` 끝에 코드가 만든 안내 문장이 붙습니다. 응답 구조는 바뀌지 않습니다. 목록 API(`GET /api/notices`)의 `keywords`는 입력한 낱말을 모두 필수로 쓰는 기존 동작 그대로입니다.
+- **일반 공지 보충**: 본인 자격을 말한 질문에서 모델이 그 자격과 관련된 공지만 추천하면, 코드가 마지막 검색 결과 중 그 자격 낱말이 없는 공지를 검색 순서대로 카드 뒤에 더합니다(지원 불가 판정 공지는 제외, 카드 최대 10개). 더한 카드의 `reason`은 코드 문장이고, `message` 끝에 '일반 공지 N건도 함께 표시합니다' 안내가 붙으며, final 단계 trace에 `supplemented`(건수)가 붙습니다. 건수 안내 줄은 실제 카드 수 기준입니다.
 
 ### GET /api/notices
 

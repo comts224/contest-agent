@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-PROMPT_VERSION = "agent-v4"
+PROMPT_VERSION = "agent-v5"
 
 FINAL_DECLARATION: dict[str, Any] = {
     "name": "final_answer",
@@ -45,6 +45,7 @@ SYSTEM_TEMPLATE = """너는 {school} 학생이 교내 공지(공모전·장학·
      저장할 수 있는 항목(학과·학년·재학 상태·과정·평점·어학 점수 등)만 set_user_profile로 저장한다. 저장할 칸이 없는 자격(소득 등)은
      검색을 좁히지 말고, 그 조건이 지원 자격에 있는 공지는 판단 보류일 수 있다고 안내한다.
    - 관심 분야: '~에 관심 있는데' → keywords가 아니라 set_user_profile의 interests에 저장한다.
+   본인 자격만 말했으면 그 자격이 필요한 공지만 고르지 말고, 그 자격과 관계없는 일반 공지도 함께 추천한다(지원 불가 판정 공지는 추천하지 않는다).
    본인 자격이면서 '~대상만'처럼 필수로도 말하면 필수 검색 조건으로 둔다. '프로그램·공지·안내' 같은 일반 낱말은 keywords에 넣지 않는다.
    '취업·장학·공모전·비교과·교육' 같은 분야는 keywords보다 categories로 찾는다.
 

@@ -1,0 +1,266 @@
+{
+  "_note": "평가 전용 정답 데이터(day2 시연 시나리오). 가상 서버·크롤러·서비스 DB·AI Agent에서 읽지 않는다.",
+  "base": "mock_notices_truth.json",
+  "modified": [
+    {
+      "id": 1001,
+      "category": "공모전",
+      "title": "[가상][마감연장] 제3회 캠퍼스 AI 아이디어 공모전 참가자 모집",
+      "posted_at": "2026-12-01",
+      "apply_type": "period",
+      "apply_start": {
+        "date": "2026-12-01",
+        "time": null,
+        "datetime": null
+      },
+      "apply_end": {
+        "date": "2027-01-16",
+        "time": "17:00",
+        "datetime": "2027-01-16T17:00:00+09:00"
+      },
+      "rolling_text": null,
+      "date_format": "F1",
+      "eligibility": [
+        "가상대학교 학부 재학생(휴학생 제외)",
+        "개인 또는 팀(최대 4명) 참가 가능"
+      ],
+      "eligibility_in": "body",
+      "required_documents": [
+        "참가신청서(첨부 양식)",
+        "아이디어 기획서(5쪽 이내, PDF)",
+        "개인정보 수집·이용 동의서"
+      ],
+      "documents_in": "body",
+      "capacity": null,
+      "attachments": [
+        {
+          "filename": "공고문.pdf",
+          "type": "pdf",
+          "contains": [],
+          "corrupt": false
+        },
+        {
+          "filename": "참가신청서.hwpx",
+          "type": "hwpx",
+          "contains": [],
+          "corrupt": false
+        }
+      ],
+      "conditions": {
+        "enrollment": [
+          "재학"
+        ],
+        "degree": "학부",
+        "participation": "개인 또는 팀",
+        "team_size": "최대 4명"
+      },
+      "persona_verdicts": {
+        "cs_ai_3rd": {
+          "verdict": "eligible",
+          "reason": "학부 재학생 조건 충족"
+        }
+      }
+    },
+    {
+      "id": 1006,
+      "category": "공모전",
+      "title": "[가상] 겨울방학 오픈소스 SW 기여 챌린지",
+      "posted_at": "2026-12-05",
+      "apply_type": "period",
+      "apply_start": {
+        "date": "2026-12-07",
+        "time": null,
+        "datetime": null
+      },
+      "apply_end": {
+        "date": "2027-01-15",
+        "time": null,
+        "datetime": null
+      },
+      "rolling_text": null,
+      "date_format": "F4",
+      "eligibility": [
+        "컴퓨터공학·소프트웨어·인공지능 관련 학과 학부생 및 대학원생",
+        "휴학생도 참가 가능",
+        "개인 참가"
+      ],
+      "eligibility_in": "body",
+      "required_documents": [
+        "참가 신청서(온라인 양식)",
+        "GitHub 계정 주소",
+        "기여 계획서(1쪽 이내)"
+      ],
+      "documents_in": "body",
+      "capacity": null,
+      "attachments": [],
+      "conditions": {
+        "departments": {
+          "include": [
+            "컴퓨터공학",
+            "소프트웨어",
+            "인공지능"
+          ]
+        },
+        "enrollment": [
+          "재학",
+          "휴학"
+        ],
+        "degree": "학부 또는 대학원",
+        "participation": "개인"
+      },
+      "persona_verdicts": {
+        "cs_ai_3rd": {
+          "verdict": "eligible",
+          "reason": "학과 조건(컴퓨터·AI 관련) 충족, 휴학생도 참가 가능"
+        }
+      }
+    },
+    {
+      "id": 1004,
+      "category": "공모전",
+      "title": "[가상] 친환경 캠퍼스 슬로건 공모",
+      "posted_at": "2026-12-14",
+      "apply_type": "period",
+      "apply_start": {
+        "date": "2026-12-14",
+        "time": null,
+        "datetime": null
+      },
+      "apply_end": {
+        "date": "2026-12-31",
+        "time": "23:59",
+        "datetime": "2026-12-31T23:59:00+09:00"
+      },
+      "rolling_text": null,
+      "date_format": "F3",
+      "eligibility": [
+        "가상대학교 학부생",
+        "개인 참가만 가능(1인 1작품)"
+      ],
+      "eligibility_in": "body",
+      "required_documents": [
+        "응모서(본문 하단 양식 작성)"
+      ],
+      "documents_in": "body",
+      "capacity": null,
+      "attachments": [],
+      "conditions": {
+        "degree": "학부",
+        "participation": "개인"
+      },
+      "persona_verdicts": {
+        "cs_ai_3rd": {
+          "verdict": "eligible",
+          "reason": "학부생 조건 충족"
+        }
+      }
+    }
+  ],
+  "added": [
+    {
+      "id": 1033,
+      "category": "공모전",
+      "title": "[가상] 캠퍼스 생성형 AI 해커톤 참가자 모집",
+      "posted_at": "2026-12-28",
+      "apply_type": "period",
+      "apply_start": {
+        "date": "2026-12-28",
+        "time": null,
+        "datetime": null
+      },
+      "apply_end": {
+        "date": "2027-01-08",
+        "time": "18:00",
+        "datetime": "2027-01-08T18:00:00+09:00"
+      },
+      "rolling_text": null,
+      "date_format": "F1",
+      "eligibility": [
+        "가상대학교 학부 재학생",
+        "개인 또는 팀(최대 4명) 참가 가능"
+      ],
+      "eligibility_in": "body",
+      "required_documents": [
+        "참가신청서(온라인 양식)",
+        "서비스 아이디어 요약서(1쪽 이내)"
+      ],
+      "documents_in": "body",
+      "capacity": "40팀",
+      "attachments": [],
+      "conditions": {
+        "enrollment": [
+          "재학"
+        ],
+        "degree": "학부",
+        "participation": "개인 또는 팀",
+        "team_size": "최대 4명"
+      },
+      "persona_verdicts": {
+        "cs_ai_3rd": {
+          "verdict": "eligible",
+          "reason": "학부 재학생 조건 충족"
+        }
+      }
+    },
+    {
+      "id": 1034,
+      "category": "공모전",
+      "title": "[가상] 대학원생 AI 연구 논문 공모",
+      "posted_at": "2026-12-28",
+      "apply_type": "period",
+      "apply_start": {
+        "date": "2026-12-28",
+        "time": null,
+        "datetime": null
+      },
+      "apply_end": {
+        "date": "2027-01-22",
+        "time": "17:00",
+        "datetime": "2027-01-22T17:00:00+09:00"
+      },
+      "rolling_text": null,
+      "date_format": "F2",
+      "eligibility": [
+        "가상대학교 대학원 재학생(석사·박사과정)"
+      ],
+      "eligibility_in": "body",
+      "required_documents": [
+        "논문 원고(PDF)",
+        "지도교수 추천서"
+      ],
+      "documents_in": "body",
+      "capacity": null,
+      "attachments": [],
+      "conditions": {
+        "enrollment": [
+          "재학"
+        ],
+        "degree": "대학원"
+      },
+      "persona_verdicts": {
+        "cs_ai_3rd": {
+          "verdict": "ineligible",
+          "reason": "대학원생 대상(학부생 불가)"
+        }
+      }
+    }
+  ],
+  "hidden": [
+    1003
+  ],
+  "expected_changes": {
+    "1001": [
+      "apply_period",
+      "attachments"
+    ],
+    "1006": [
+      "eligibility",
+      "required_documents"
+    ],
+    "1004": []
+  },
+  "expected_new": [
+    1033,
+    1034
+  ]
+}

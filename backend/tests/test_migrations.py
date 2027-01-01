@@ -51,7 +51,7 @@ def _columns(conn, table: str) -> set[str]:
 
 
 def test_parser_step_roundtrip(migrated, test_db_name):
-    assert _head() == "0003"
+    assert _head() == "0004"
     with migrated.begin() as conn:
         assert_connected_test_db(conn, test_db_name)
         command.downgrade(alembic_config(conn), "0001")
@@ -90,4 +90,26 @@ def test_extraction_fields_step_roundtrip(migrated, test_db_name):
         command.upgrade(alembic_config(conn), "head")
     with migrated.connect() as conn:
         assert new_cols <= _columns(conn, "notice_meta")
-        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0003"
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0004"
+
+
+CHANGE_TABLES = {"refresh_runs", "notice_snapshots", "notice_changes"}
+
+
+def test_change_detection_step_roundtrip(migrated, test_db_name):
+    with migrated.begin() as conn:
+        assert_connected_test_db(conn, test_db_name)
+        command.downgrade(alembic_config(conn), "0003")
+    with migrated.connect() as conn:
+        assert_connected_test_db(conn, test_db_name)
+        assert not (CHANGE_TABLES & _tables(conn))
+        assert APP_TABLES <= _tables(conn)  # 기존 테이블은 그대로
+    with migrated.begin() as conn:
+        assert_connected_test_db(conn, test_db_name)
+        command.upgrade(alembic_config(conn), "head")
+    with migrated.connect() as conn:
+        assert CHANGE_TABLES <= _tables(conn)
+        names = {r[0] for r in conn.execute(text(
+            "SELECT conname FROM pg_constraint WHERE conrelid = 'notice_changes'::regclass"))}
+        assert {"uq_notice_changes_notice_id_fingerprint", "ck_notice_changes_updated_has_changes",
+                "ck_notice_changes_change_type"} <= names

@@ -14,6 +14,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable
+from datetime import datetime, timezone
 from contextlib import AbstractContextManager
 from typing import Any
 
@@ -28,6 +29,9 @@ from sqlalchemy.orm import Session
 
 from backend import config
 from backend.agent.answer import build_card
+from backend.agent.attachments_info import attachment_list
+from backend.agent.calendar import calendar_info, to_ics
+from backend.agent.updates import get_updates
 from backend.agent.clock import STATUS_LABELS, ReferenceClock
 from backend.agent.controller import Agent, agent_from_settings
 from backend.agent.departments import MOCK_TABLE_NOTE
@@ -252,18 +256,69 @@ def create_app(*, api: config.ApiSettings | None = None, agent_settings: config.
         with session_provider() as db:
             return search_notices(ctx_for(db, profile), args)
 
+    @app.get("/api/updates")
+    def updates(after: int | None = Query(default=None, ge=0), days: int = Query(default=7, ge=1, le=30),
+                deadline_within_days: int = Query(default=3, ge=0, le=14),
+                categories: list[str] | None = Query(default=None), keywords: str | None = Query(default=None, max_length=50),
+                hide_ineligible: bool = False, limit: int = Query(default=20, ge=1, le=MAX_LIST_LIMIT),
+                x_session_id: str | None = Header(default=None)) -> dict[str, Any]:
+        e = entry_of(x_session_id, required=False)
+        bad = [c for c in categories or [] if c not in CATEGORIES]
+        if bad or len(categories or []) > 6:
+            return _err(422, "invalid_request", "입력값이 올바르지 않습니다.",
+                        [{"loc": "query.categories", "msg": "허용되지 않는 분류"}])
+        profile = e.session.profile if e else UserProfile()
+        with session_provider() as db:
+            body = get_updates(ctx_for(db, profile), real_now=datetime.now(timezone.utc), after=after, days=days,
+                               deadline_within_days=deadline_within_days, categories=categories, keywords=keywords,
+                               hide_ineligible=hide_ineligible, limit=limit)
+        return {"api_version": API_VERSION, "reference": clock.describe(), **body}
+
+    def check_id(notice_id: str) -> None:
+        if len(notice_id) > 40 or not all(c.isalnum() or c in "_:-" for c in notice_id):
+            raise ApiError(422, "invalid_request", "notice_id 형식이 올바르지 않습니다.")
+
+    def view_of(db: Session, notice_id: str):
+        v = resolve(db, sources, notice_id)
+        if v is None:
+            raise ApiError(404, "notice_not_found", "해당 공지가 없습니다.")
+        return v
+
     @app.get("/api/notices/{notice_id}")
     def notice(notice_id: str, x_session_id: str | None = Header(default=None)) -> dict[str, Any]:
         e = entry_of(x_session_id, required=False)
-        if len(notice_id) > 40 or not all(c.isalnum() or c in "_:-" for c in notice_id):
-            raise ApiError(422, "invalid_request", "notice_id 형식이 올바르지 않습니다.")
+        check_id(notice_id)
         profile = e.session.profile if e else UserProfile()
         with session_provider() as db:
-            v = resolve(db, sources, notice_id)
-            if v is None:
-                raise ApiError(404, "notice_not_found", "해당 공지가 없습니다.")
+            v = view_of(db, notice_id)
             ctx = ctx_for(db, profile)
             return {"reference": clock.describe(), "card": build_card(ctx, v, None)}
+
+    @app.get("/api/notices/{notice_id}/attachments")
+    def notice_attachments(notice_id: str) -> dict[str, Any]:
+        check_id(notice_id)
+        with session_provider() as db:
+            return attachment_list(view_of(db, notice_id))
+
+    @app.get("/api/notices/{notice_id}/calendar")
+    def notice_calendar(notice_id: str) -> dict[str, Any]:
+        check_id(notice_id)
+        with session_provider() as db:
+            return calendar_info(view_of(db, notice_id), clock.now())
+
+    @app.get("/api/notices/{notice_id}/calendar.ics")
+    def notice_calendar_ics(notice_id: str) -> Response:
+        check_id(notice_id)
+        with session_provider() as db:
+            info = calendar_info(view_of(db, notice_id), clock.now())
+        if not info["available"]:
+            return _err(409, "calendar_unavailable", info["reason"] or "캘린더 일정을 만들 수 없습니다.",
+                        [{"loc": "notice_id", "msg": info["reason_code"]}])
+        fname = info["notice_id"].replace(":", "-") + "-deadline.ics"
+        return Response(content=to_ics(info, datetime.now(timezone.utc)).encode("utf-8"),
+                        media_type="text/calendar; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{fname}"',
+                                 "X-Content-Type-Options": "nosniff"})
 
     return app
 

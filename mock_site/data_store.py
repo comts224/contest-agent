@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, field_validator
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
 CATEGORIES = ["공모전", "장학", "비교과", "취업", "교육"]
-SCENARIOS = ("base", "updated")
+SCENARIOS = ("base", "updated", "day2")
 PER_PAGE = 10
 
 Category = Literal["공모전", "장학", "비교과", "취업", "교육"]
@@ -64,6 +64,7 @@ class NoticeStore:
         self.scenario = scenario
         self._by_id: dict[int, Notice] = {}
         self._hidden: set[int] = set()
+        self._file_overrides: dict[int, set[str]] = {}  # day2: 시나리오 폴더에 있는 바뀐 첨부
         self._load()
 
     @classmethod
@@ -80,8 +81,8 @@ class NoticeStore:
             if n.id in self._by_id:
                 raise ValueError(f"중복된 공지 ID: {n.id}")
             self._by_id[n.id] = n
-        if self.scenario == "updated":
-            sc = self._read("scenarios/updated.json")
+        if self.scenario in ("updated", "day2"):
+            sc = self._read(f"scenarios/{self.scenario}.json")
             for raw in sc["modified"]:
                 n = Notice.model_validate(raw)
                 if n.id not in self._by_id:
@@ -94,6 +95,7 @@ class NoticeStore:
                 self._by_id[n.id] = n
             # 목록에서만 사라진다(상세 페이지는 유지). 삭제를 의미하지 않는다.
             self._hidden = set(sc["hidden"])
+            self._file_overrides = {int(k): set(v) for k, v in sc.get("attachment_overrides", {}).items()}
 
     # ───────── 조회 ─────────
     def listed(self) -> list[Notice]:
@@ -122,8 +124,11 @@ class NoticeStore:
         n = self.get(notice_id)
         if n is None or filename not in {a.filename for a in n.attachments}:
             return None
-        path = (self.files_dir / str(notice_id) / filename).resolve()
-        if self.files_dir not in path.parents or not path.is_file():
+        base = self.files_dir
+        if filename in self._file_overrides.get(notice_id, ()):
+            base = (self.data_dir / "scenarios" / f"{self.scenario}_files").resolve()
+        path = (base / str(notice_id) / filename).resolve()
+        if base not in path.parents or not path.is_file():
             return None
         return path
 

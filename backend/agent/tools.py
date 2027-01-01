@@ -337,6 +337,11 @@ def _kw_score(v: NoticeView, terms: list[str]) -> int:
     return score
 
 
+def keyword_score(v: NoticeView, terms: list[str]) -> int:
+    """검색 도구와 같은 낱말 규칙(새 소식 필터에서 재사용). 0이면 맞지 않음."""
+    return _kw_score(v, terms)
+
+
 def category_of(v: NoticeView) -> str:
     """분류: 분석 결과의 분류(수집한 사이트 분류에서 온 값). 아직 분석하지 않은 공지는 수집한 사이트 분류를
     그대로 쓴다(허용 분류가 아니면 '기타'). AI가 분류를 정하지 않는다는 원칙은 같다."""

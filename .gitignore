@@ -9,6 +9,7 @@ __pycache__/
 
 # 수집기가 내려받은 파일 (원본 데이터 아님)
 storage/
+storage_demo/
 
 # OS / 에디터
 .DS_Store

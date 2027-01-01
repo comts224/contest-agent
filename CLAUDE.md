@@ -65,7 +65,7 @@
   다운로드 성공(`download_status='ok'`)은 문서가 정상이라는 뜻이 아니다. `parse_status`는 파서 단계에서 판정한다.
 - 실제 학교 데이터의 첨부 수집·보관 방식은 학교 허락 조건에 따라 추후 결정한다.
 - 최근 목록에서 사라졌다는 이유만으로 공지를 삭제·비활성화하지 않는다.
-- 변경 이력 저장은 초기 버전에서 하지 않는다.
+- 공지 원문 전체의 변경 이력은 저장하지 않는다. 중요 항목의 변경만 '변경 감지 규칙'에 따라 기록한다.
 
 ## 문서 파서 규칙
 
@@ -158,6 +158,30 @@
 - trace에는 실제 실행 기록(도구명·검증된 입력·결과 요약·소요 시간)만 남긴다. 사용자 조건 값·모델 내부 추론은 넣지 않는다.
 - 실제 API 호출은 `--live`로만. 평가 질의(`eval/agent`)는 정답·기대값을 평가 폴더에서만 쓴다.
 
+## 변경 감지·통합 갱신 규칙
+
+- 통합 갱신(`backend/refresh`)은 수집 → 파싱(pending) → 추출 → 변경 감지를 잇는다. 쓰기 계층만 import하고, Agent·API는 refresh·
+  `backend.changes.detect/snapshot`을 import하지 않는다(순수 함수 `backend.changes.signals`만 허용, 정적 테스트).
+  PostgreSQL advisory lock으로 한 번에 하나만 실행하고(이미 실행 중이면 종료 코드 3), 결과는 `refresh_runs`에 남긴다.
+  수집이 실패하면 이후 단계를 하지 않는다. Gemini는 `--live`일 때만, 실행당 `--max-calls`(기본 5) 이내로 분석 없음·입력 변경 공지만 호출한다.
+- 중요 변경은 신청 기간·마감 시각, 지원 자격, 제출 서류, 모집 인원, 첨부(추가·삭제·내용 변경·분석 불가), 원문의 모집 취소 표시뿐이다.
+  제목·신청 방법·조회수·문구 수정은 감지하지 않는다(API 응답과 문서에 한계로 명시).
+- 분석 항목은 분석이 최신이고 실패가 아닐 때만 비교한다. 오래되거나 실패한 분석으로 이전에 확인된 값을 지우지 않는다.
+  확인된 값이 확인되지 않은 값(부분·충돌)으로 바뀌면 '확인 필요'(verified=false)로 기록하고 직전 값은 유지한다.
+  자격·서류는 원문 인용과 항목 문장이 둘 다 바뀌어야 변경이다(AI 표현 차이 무시).
+- 중복 방지: `UNIQUE(notice_id, fingerprint)`, 지문에 바뀌기 전 revision을 넣어 A→B→A→B 같은 실제 재발생은 기록한다.
+- 기준점: 스냅샷이 없고 이전 감지 기록도 없을 때만 기준점을 만들며 알림은 남기지 않는다. 이전 감지 기록이 있는데 스냅샷이 없으면
+  모든 공지를 신규로 보지 않고 멈춘다. 신규 공지는 기준점 이후 처음 수집된 것만.
+- 새 소식(`/api/updates`)의 신규·변경은 감지 기록만, 마감 임박(기본 D-3, 달력 날짜)은 현재 분석으로 계산한다(확정·최신·모집 중·취소 아님).
+- 캘린더(ICS·Google 추가 링크)는 최신·확정·충돌 없는 마감일만. 원문에 시각이 없으면 종일 일정(시각을 만들지 않음).
+  추가한 일정은 자동 갱신되지 않는다는 한계를 응답에 넣는다. Google OAuth 연동은 하지 않는다.
+- 첨부 API는 원본 링크·파일명·형식·분석 상태만 준다(저장본 직접 내려받기 없음).
+- 시연 DB는 `contest_agent_demo`(이름이 `_demo`로 끝나고 개발·테스트 DB와 달라야 함), 첨부 저장소는 `storage_demo/`(Git 제외),
+  Gemini 호출 기록은 `LLM_USAGE_DIR`(기본 STORAGE_DIR)로 개발과 공유해 전체 상한을 하나로 계산한다.
+- 가상 서버 day2 시나리오(`MOCK_SCENARIO=day2`)는 시연 전용이다. 정답은 `eval/truth/scenario_day2_truth.json`에만 두고,
+  기존 30건·updated 시나리오·`mock_notices_truth.json`은 바꾸지 않는다. 바뀐 첨부는 `mock_site/data/scenarios/day2_files/`에 둔다.
+- 작업 스케줄러는 `scripts/refresh_scheduled.ps1`과 등록 예시만 제공하고 시스템 설정은 바꾸지 않는다.
+
 ## 서비스 API 규칙 (FastAPI)
 
 - `backend/api`는 Agent·DB(읽기 전용 세션)·설정·LLM 계층만 쓴다. 수집기·파서·추출기·정답 import 금지, 쓰기·임의 SQL 없음(정적 테스트).
@@ -189,12 +213,14 @@
 ## 폴더
 
 - `mock_site/` — 가상 공지 서버 (독립 실행, 포트 8100)
-- `tools/mock_data/` — 가상 공지 작성 원본, 데이터·첨부파일 생성 스크립트
+- `tools/mock_data/` — 가상 공지 작성 원본, 데이터·첨부파일 생성 스크립트 / `tools/demo_db.py` — 시연 DB 준비·실행 도구
 - `docs/` — React 개발용 API 명세(`API.md`)
 - `eval/` — 평가용 정답 데이터와 그 검증 테스트, 추출 정확도 평가(`eval/extraction`), Agent 평가(`eval/agent`)
 - `backend/` — 서비스 백엔드. 현재 `config.py`(환경 설정), `db/`(모델·세션·해시·저장 헬퍼·마이그레이션),
   `collector/`(수집 계층: 공통 인터페이스·안전한 HTTP·정제·첨부 저장·실행), `parser/`(첨부 텍스트 추출), `extractor/`(Gemini 구조화 추출),
-  `llm/`(공용 Gemini 클라이언트), `agent/`(AI Agent: 도구·규칙 엔진·Controller), `api/`(FastAPI 서비스 API)
+  `llm/`(공용 Gemini 클라이언트), `agent/`(AI Agent: 도구·규칙 엔진·Controller·새 소식·캘린더), `api/`(FastAPI 서비스 API),
+  `changes/`(중요 변경 감지), `refresh/`(통합 갱신 명령)
+- `scripts/` — 작업 스케줄러용 실행 스크립트(등록은 사용자가 직접)
 - Docker Compose 프로젝트 이름은 `contest-agent`로 고정한다(다른 프로젝트와 리소스 분리).
 
 ## 자주 쓰는 명령
@@ -213,5 +239,9 @@ docker compose up -d postgres                            # DB 실행
 .venv\Scripts\python -m eval.agent.expression_eval --set dev|holdout   # 지원 자격 표현 평가(API 호출 없음)
 .venv\Scripts\python -m eval.extraction.date_roles_eval --db  # 날짜 역할 검증 평가 + 저장 근거 회귀(API 호출 없음)
 .venv\Scripts\python -m uvicorn backend.api.app:app --host 127.0.0.1 --port 8200   # 서비스 API(질문 API 실제 호출은 AGENT_LIVE=1)
+.venv\Scripts\python -m backend.refresh.run --source mock_site   # 통합 갱신(수집·파싱·변경 감지, Gemini는 --live일 때만)
+.venv\Scripts\python -m backend.refresh.run --baseline           # 변경 감지 기준점만 만들기(처음 한 번)
+.venv\Scripts\python -m tools.demo_db plan                       # 시연 DB 계획(생성은 create --yes, 실행은 run <모듈>)
+.venv\Scripts\python -m tools.mock_data.attachments --day2      # day2 시나리오의 바뀐 첨부만 생성
 .venv\Scripts\python -m uvicorn mock_site.app:app --port 8100 --reload
 ```

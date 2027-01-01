@@ -53,6 +53,7 @@ React 화면 개발용 문서입니다. 서버 코드는 `backend/api/app.py`, �
 | 400 | `invalid_json` | 본문이 UTF-8 JSON이 아님 |
 | 404 | `session_not_found` | 세션 없음·만료·형식 오류 → 새 세션 생성, 조건 다시 전송 |
 | 404 | `notice_not_found` | 공지 없음 |
+| 409 | `calendar_unavailable` | 검증된 신청 마감일이 없어 캘린더 일정을 만들 수 없음(`details[0].msg`에 사유 코드) |
 | 404 | `not_found` | 없는 경로 |
 | 405 | `method_not_allowed` | 허용되지 않는 메서드 |
 | 409 | `session_busy` | 같은 세션의 질문을 처리 중(질문 중에는 전송 버튼·조건 저장을 막으세요) |
@@ -78,6 +79,10 @@ React 화면 개발용 문서입니다. 서버 코드는 `backend/api/app.py`, �
 | POST | `/api/chat` | 필수 | **있음** | 자연어 질문 → Agent 답변·카드·도구 호출 과정 |
 | GET | `/api/notices` | 선택 | 없음 | 공지 목록·필터(세션이 있으면 지원 판정 포함) |
 | GET | `/api/notices/{notice_id}` | 선택 | 없음 | 공지 상세 카드 |
+| GET | `/api/notices/{notice_id}/attachments` | - | 없음 | 첨부 목록(원본 링크·형식·분석 상태) |
+| GET | `/api/notices/{notice_id}/calendar` | - | 없음 | 신청 마감 캘린더 정보(등록 가능 여부·Google 추가 링크) |
+| GET | `/api/notices/{notice_id}/calendar.ics` | - | 없음 | 신청 마감 일정 ICS 파일 내려받기 |
+| GET | `/api/updates` | 선택 | 없음 | 새 소식: 신규 공지·중요 변경·마감 임박(세션이 있으면 지원 판정 포함) |
 
 ---
 
@@ -283,6 +288,191 @@ trace의 `tool.name` 값: `search_notices`(공지 검색), `get_notice_detail`(�
 ### GET /api/notices/{notice_id}
 
 `notice_id`는 목록의 값(`mock_site:1001`) 또는 숫자 ID(`1001`). 응답: `{"reference": {...}, "card": {공지 카드}}`
+
+### GET /api/notices/{notice_id}/attachments
+
+공지의 첨부 목록입니다. **원본 링크만 제공하고 저장본은 내려주지 않습니다**(서버가 첨부파일을 다시 배포하지 않음).
+
+```json
+{
+  "notice_id": "mock_site:1009",
+  "attachments": [
+    {"filename": "신청서.hwpx", "file_type": "hwpx", "size_bytes": 5120, "original_url": "http://localhost:8100/files/1009/%EC%8B%A0%EC%B2%AD%EC%84%9C.hwpx",
+     "download_status": "ok", "parse_status": "ok", "status_label": "분석 완료", "notice": null},
+    {"filename": "지원기준.pdf", "file_type": "pdf", "size_bytes": 3071, "original_url": "http://localhost:8100/files/1009/%EC%A7%80%EC%9B%90%EA%B8%B0%EC%A4%80.pdf",
+     "download_status": "ok", "parse_status": "failed", "status_label": "분석 실패",
+     "notice": "파일 내용을 분석하지 못했습니다. 지원 자격·제출 서류는 원문 파일을 직접 확인하세요."}
+  ]
+}
+```
+
+| `parse_status` | `status_label` | 화면 처리 |
+|---|---|---|
+| `ok` | 분석 완료 | 원본 링크만 |
+| `partial` | 일부만 분석 | `notice` 문구를 함께 표시(불완전한 정보) |
+| `failed` | 분석 실패 | `notice` 문구를 함께 표시 |
+| `unsupported` | 지원하지 않는 형식 | HWP 등. 원본 링크로 직접 확인 |
+| `pending` | 분석 대기 | 아직 분석 전 |
+
+- `download_status`가 `ok`가 아니면 수집 서버가 파일을 받지 못한 것입니다(`status_label`: "받지 못함").
+- 링크는 가상 공지 서버(8100)의 원본 주소이므로 그 서버가 실행 중일 때만 열립니다.
+
+### GET /api/notices/{notice_id}/calendar
+
+신청 마감일을 캘린더에 넣을 수 있는지와, 넣을 일정 내용을 돌려줍니다. **검증된 마감일만** 등록할 수 있습니다.
+
+```json
+{
+  "notice_id": "mock_site:1001",
+  "available": true, "reason_code": null, "reason": null,
+  "event": {
+    "title": "[가상] 제3회 캠퍼스 AI 아이디어 공모전 참가자 모집 - 신청 마감",
+    "all_day": false, "time_specified": true, "timezone": "Asia/Seoul",
+    "start": "2027-01-09T16:30:00+09:00", "end": "2027-01-09T17:00:00+09:00", "date": null,
+    "description": "신청 마감: 2027-01-09 17:00 (Asia/Seoul)\n원문: http://localhost:8100/notices/1001\n제출 서류: 참가신청서(첨부 양식), ...\n가상 데이터: 개발·시연용으로 창작한 공지\n이 일정은 공지가 바뀌어도 자동으로 고쳐지지 않습니다. 원문을 다시 확인하세요.",
+    "url": "http://localhost:8100/notices/1001"
+  },
+  "ics_url": "/api/notices/mock_site:1001/calendar.ics",
+  "google_url": "https://calendar.google.com/calendar/render?action=TEMPLATE&text=...&dates=20270109T073000Z%2F20270109T080000Z&ctz=Asia%2FSeoul&details=...",
+  "limitations": ["캘린더에 추가한 일정은 공지 마감이 바뀌어도 자동으로 갱신되지 않습니다. 새 소식의 '중요 변경'을 확인한 뒤 일정을 직접 고치세요."]
+}
+```
+
+- 시각이 있는 마감: 마감 시각에 끝나는 30분 일정(`all_day: false`).
+- **원문에 시각이 없는 마감: 종일 일정**(`all_day: true`, `date`에 마감일, `start`·`end`는 `null`). 임의 시각을 넣지 않고 제목 끝에 "(마감 시각 미명시)"를 붙입니다.
+- 등록할 수 없으면 `available: false`, `event`·`ics_url`·`google_url`은 `null`이고 `reason_code`로 사유를 알려 줍니다.
+
+| `reason_code` | 의미 |
+|---|---|
+| `analysis_missing` | 분석 결과 없음 |
+| `analysis_failed` | 분석 실패 |
+| `analysis_stale` | 원문·첨부가 바뀐 뒤 분석이 갱신되지 않음 |
+| `period_unconfirmed` | 신청 기간을 확정하지 못함 |
+| `period_conflict` | 출처(본문·첨부)마다 신청 기간이 다름 |
+| `no_deadline` | 상시·수시 모집 등 마감일 없음 |
+| `deadline_passed` | 기준 시각으로 이미 마감 |
+| `cancelled` | 원문에 모집 취소 표시가 있음 |
+
+### GET /api/notices/{notice_id}/calendar.ics
+
+위 일정의 ICS 파일(`text/calendar; charset=utf-8`, 내려받기)입니다. Google·Outlook·휴대폰 캘린더에서 열 수 있습니다.
+등록할 수 없으면 `409 calendar_unavailable`(`details[0].msg`에 `reason_code`).
+
+- 화면 버튼: "Google 캘린더에 추가"는 `google_url`을 새 창으로 열고, "ICS 내려받기"는 `http://127.0.0.1:8200` + `ics_url`로 연결합니다.
+- **한계**: ICS·Google 추가 링크는 일정을 한 번 복사할 뿐입니다. 이미 추가한 일정은 공지가 바뀌어도 자동으로 갱신·삭제되지 않습니다
+  (같은 공지·같은 마감은 같은 일정 ID(UID)라 다시 가져오면 캘린더가 같은 일정으로 인식할 수 있지만, 동작은 캘린더 앱마다 다릅니다).
+
+### GET /api/updates
+
+화면 안 '새 소식' 목록입니다. 신규 공지·중요 변경·마감 임박을 구분해 돌려줍니다. Gemini를 부르지 않습니다.
+
+| 쿼리 | 기본 | 설명 |
+|---|---|---|
+| `after` | 없음 | 이전 응답의 `cursor.latest_change_id`. 주면 그 이후의 신규·변경만 |
+| `days` | 7 | `after`가 없을 때 최근 며칠의 신규·변경을 볼지(1~30, 실제 감지 시각 기준) |
+| `deadline_within_days` | 3 | 마감 임박 기준(0~14일). 서비스 기준 시각의 날짜부터 달력 날짜로 센다(D-0~D-N, 마감 시각이 지나지 않은 것만). 0이면 마감 임박을 넣지 않음 |
+| `categories` | 전체 | 분류(여러 번 지정: `?categories=공모전&categories=장학`) |
+| `keywords` | 없음 | 제목·요약·본문에서 찾을 낱말(공백 구분, 모든 낱말 포함, 기본 동의어 포함) |
+| `hide_ineligible` | false | `true`면 '지원 불가'만 뺌. **'판단 불가'는 빼지 않음** |
+| `limit` | 20 | 1~50 |
+
+헤더 `X-Session-Id`(선택): 세션에 사용자 조건이 있으면 카드의 지원 판정을 그 조건으로 계산합니다. 없으면 판정은 "판단 불가"(정보 부족)입니다.
+
+```json
+{
+  "api_version": "api-v1",
+  "reference": {"reference_time": "2026-12-28 12:00", "timezone": "Asia/Seoul", "demo_mode": true, "label": "..."},
+  "detection": {"initialized": true, "baseline_at": "2026-12-30T10:00:05+09:00",
+                "last_refresh": {"finished_at": "2026-12-30T10:20:41+09:00", "status": "ok"}},
+  "cursor": {"latest_change_id": 7},
+  "counts": {"new": 2, "changed": 2, "deadline_soon": 1},
+  "total": 5, "shown": 5, "hidden_ineligible": 0,
+  "items": [
+    {
+      "notice_id": "mock_site:1001",
+      "kinds": ["changed"],
+      "detected_at": "2026-12-30T10:20:40+09:00",
+      "verified": true,
+      "changes": [
+        {"field": "apply_period", "label": "신청 기간", "verified": true,
+         "before": {"type": "period", "start": "2026-12-01", "end": "2027-01-09", "end_time": "17:00",
+                    "time_specified": true, "status": "confirmed"},
+         "after":  {"type": "period", "start": "2026-12-01", "end": "2027-01-16", "end_time": "17:00",
+                    "time_specified": true, "status": "confirmed"},
+         "summary": "신청 마감 2027-01-09 17:00 → 2027-01-16 17:00", "change_id": 5,
+         "detected_at": "2026-12-30T10:20:40+09:00"},
+        {"field": "attachments", "label": "첨부파일", "verified": true,
+         "before": null, "after": {"added": [], "removed": [], "content_changed": ["공고문.pdf"], "unreadable": []},
+         "summary": "첨부 내용 변경: 공고문.pdf", "change_id": 5, "detected_at": "2026-12-30T10:20:40+09:00"}
+      ],
+      "dedupe_keys": ["change:5"],
+      "deadline": null,
+      "card": {"...": "공지 카드와 같은 구조(아래 '공지 카드' 참고)"}
+    },
+    {
+      "notice_id": "mock_site:1006",
+      "kinds": ["changed"],
+      "detected_at": "2026-12-30T10:20:40+09:00",
+      "verified": true,
+      "changes": [
+        {"field": "eligibility", "label": "지원 자격", "verified": true,
+         "before": {"items": ["컴퓨터공학·소프트웨어·인공지능 관련 학과 학부생 및 대학원생", "개인 참가"], "status": "confirmed"},
+         "after":  {"items": ["컴퓨터공학·소프트웨어·인공지능 관련 학과 학부생 및 대학원생", "휴학생도 참가 가능", "개인 참가"],
+                    "status": "confirmed"},
+         "added": ["휴학생도 참가 가능"], "removed": [],
+         "summary": "지원 자격 변경 — 추가: 휴학생도 참가 가능", "change_id": 6,
+         "detected_at": "2026-12-30T10:20:40+09:00"}
+      ],
+      "dedupe_keys": ["change:6"],
+      "deadline": null,
+      "card": {"...": "..."}
+    },
+    {
+      "notice_id": "mock_site:1033",
+      "kinds": ["new"],
+      "detected_at": "2026-12-30T10:20:40+09:00",
+      "verified": true, "changes": [],
+      "dedupe_keys": ["new:mock_site:1033"],
+      "deadline": null,
+      "card": {"...": "..."}
+    },
+    {
+      "notice_id": "mock_site:1004",
+      "kinds": ["deadline_soon"],
+      "detected_at": null, "verified": true, "changes": [],
+      "deadline": {"apply_end_at": "2026-12-30T18:00:00+09:00", "time_specified": true, "days_left": 2},
+      "dedupe_keys": ["deadline_soon:mock_site:1004:2026-12-30T18:00:00+09:00"],
+      "card": {"...": "..."}
+    }
+  ],
+  "notes": ["가상 데이터: 개발·시연용으로 창작한 공지",
+            "제목·신청 방법의 변경은 감지하지 않습니다. 원문에서 확인하세요."]
+}
+```
+
+- **`kinds`**: `new`(신규 공지) · `changed`(중요 변경) · `deadline_soon`(마감 임박). 한 공지가 여러 종류면 한 항목에 함께 들어갑니다(공지당 1항목).
+- **중요 변경(`changes[].field`)**: `apply_period`(신청 기간·마감 시각) · `eligibility`(지원 자격) · `required_documents`(제출 서류) ·
+  `capacity`(모집 인원) · `attachments`(첨부 추가·삭제·내용 변경·분석 불가) · `cancellation`(원문의 모집 취소 표시).
+  **제목·신청 방법·조회수·문구 수정은 변경으로 보지 않습니다.**
+- **`changes[]` 공통 필드**: `field`·`label`·`verified`·`before`·`after`·`summary`(화면에 그대로 쓸 한 줄)·`change_id`·`detected_at`.
+  `eligibility`·`required_documents`는 `added`·`removed`(추가·삭제된 항목 문장)도 있습니다. 원문 인용이 같고 AI 요약 표현만 다른 경우는 변경이 아닙니다.
+- **분석 전 변경**: 신청 기간·자격·서류·모집 인원은 **다시 분석된 뒤에** 비교합니다. 원문이 바뀌었는데 아직 분석하지 않았으면
+  (통합 갱신을 `--live` 없이 실행) 그 공지는 첨부·취소 표시만 비교하고, 분석 후 다음 갱신에서 변경으로 나타납니다.
+- **`verified`**: `true`는 최신·확정 분석에서 나온 값, `false`는 **확인 필요**(분석이 불완전하거나 본문·첨부가 서로 다름). `false`이면
+  "확인 필요" 배지와 함께 `before`(이전에 확인된 값)도 보여 주세요. 이전에 확인된 값은 불완전한 분석으로 지워지지 않습니다.
+- **지원 판정**: `card.eligibility.verdict_label`(지원 가능·지원 불가·판단 불가)을 그대로 표시합니다. 판단 불가는 사유(`missing_info`·`limits`)와 함께.
+- **마감 임박**: 신청 기간이 확정되고 분석이 최신인 모집 중 공지 중 `deadline_within_days` 이내 마감. `deadline.time_specified`가
+  `false`이면 "마감 시각 미명시(마감일 23:59:59까지로 계산)"를 표시하세요.
+- **정렬**: 신규·변경(최근 감지 순) → 마감 임박(마감 빠른 순).
+- **`detection.initialized: false`**: 아직 기준점(첫 갱신)이 없어 신규·변경을 판단하지 않는 상태입니다. 이때 모든 공지를 신규로 보여 주지 않습니다
+  (`items`에는 마감 임박만 들어갈 수 있음).
+
+**중복 알림 방지(화면)**
+
+1. 응답의 `cursor.latest_change_id`를 localStorage에 저장하고 다음 요청에 `after`로 보냅니다. 값이 `null`이면 이전 값을 유지합니다.
+2. 이미 보여 준 `dedupe_keys`를 localStorage에 저장해 두고, 항목의 키가 모두 본 것이면 '읽음'으로 표시합니다.
+   마감 임박 키에는 마감 일시가 들어 있어 마감이 바뀌면 다시 알립니다.
+3. localStorage에는 **커서와 키만** 저장합니다(공지 ID·변경 번호뿐). 사용자 조건·세션 ID는 지금처럼 저장하지 않습니다.
 
 ## 공지 카드 (cards[], card)
 

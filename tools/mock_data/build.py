@@ -5,6 +5,8 @@ source.py(작성 원본)에서 두 종류의 파일을 따로 만든다.
      → 가상 서버가 읽는 공개 데이터. 정답(truth) 필드는 들어가지 않는다.
   2) eval/truth/mock_notices_truth.json
      → 평가 전용 정답. 서버·크롤러·서비스·Agent는 읽지 않는다.
+  3) 시연용 day2 시나리오: mock_site/data/scenarios/day2.json(공개) + eval/truth/scenario_day2_truth.json(정답).
+     기존 파일(1·2)의 내용은 바뀌지 않는다.
 
 실행: .venv\\Scripts\\python -m tools.mock_data.build
 """
@@ -18,8 +20,8 @@ import re
 from datetime import date
 from pathlib import Path
 
-from tools.mock_data.source import (ELIGIBILITY, NOTICES, PERSONAS, REFERENCE_DATE_DEFAULT,
-                                    SCENARIO_UPDATED)
+from tools.mock_data.source import (ELIGIBILITY, ELIGIBILITY_DAY2, NOTICES, PERSONAS, REFERENCE_DATE_DEFAULT,
+                                    SCENARIO_DAY2, SCENARIO_UPDATED)
 
 ROOT = Path(__file__).resolve().parents[2]
 SITE_DATA = ROOT / "mock_site" / "data"
@@ -158,7 +160,8 @@ def _dt(pair):
     return {"date": d, "time": t, "datetime": f"{d}T{t}:00{KST_OFFSET}" if t else None}
 
 
-def truth_of(n: dict) -> dict:
+def truth_of(n: dict, eligibility: dict | None = None) -> dict:
+    elig = (eligibility or ELIGIBILITY)[n["id"]]
     p = n["period"]
     rolling = p["type"] == "rolling"
     return {
@@ -178,9 +181,8 @@ def truth_of(n: dict) -> dict:
         "capacity": n.get("capacity"),
         "attachments": [{"filename": a["filename"], "type": a["type"], "contains": a.get("contains", []),
                          "corrupt": bool(a.get("corrupt"))} for a in n["attachments"]],
-        "conditions": ELIGIBILITY[n["id"]][0],
-        "persona_verdicts": {"cs_ai_3rd": {"verdict": ELIGIBILITY[n["id"]][1],
-                                           "reason": ELIGIBILITY[n["id"]][2]}},
+        "conditions": elig[0],
+        "persona_verdicts": {"cs_ai_3rd": {"verdict": elig[1], "reason": elig[2]}},
     }
 
 
@@ -188,6 +190,8 @@ def truth_of(n: dict) -> dict:
 def apply_modification(n: dict, mod: dict) -> dict:
     m = copy.deepcopy(n)
     for k, v in mod.items():
+        if k == "day2_files":  # 첨부 생성기만 쓰는 표시(공개 데이터에 넣지 않음)
+            continue
         if k == "notes_prepend":
             m["notes"] = list(v) + list(m.get("notes", []))
         else:
@@ -227,7 +231,39 @@ def build() -> dict:
     _write(SITE_DATA / "notices.json", notices_json)
     _write(SITE_DATA / "scenarios" / "updated.json", scenario_json)
     _write(TRUTH_DIR / "mock_notices_truth.json", truth_json)
-    return {"notices": len(notices_json), "modified": len(modified), "added": len(added)}
+    day2 = build_day2(by_id)
+    return {"notices": len(notices_json), "modified": len(modified), "added": len(added), "day2": day2}
+
+
+def day2_notices(by_id: dict) -> tuple[list[dict], list[dict]]:
+    modified = [apply_modification(by_id[i], mod) for i, mod in SCENARIO_DAY2["modified"].items()]
+    return modified, SCENARIO_DAY2["added"]
+
+
+def build_day2(by_id: dict) -> dict:
+    modified, added = day2_notices(by_id)
+    elig = {**ELIGIBILITY, **ELIGIBILITY_DAY2}
+    _write(SITE_DATA / "scenarios" / "day2.json", {
+        "modified": [public_notice(n) for n in modified],
+        "added": [public_notice(n) for n in added],
+        "hidden": list(SCENARIO_DAY2["hidden"]),
+        "attachment_overrides": {str(i): mod["day2_files"] for i, mod in SCENARIO_DAY2["modified"].items()
+                                 if mod.get("day2_files")},
+    })
+    _write(TRUTH_DIR / "scenario_day2_truth.json", {
+        "_note": "평가 전용 정답 데이터(day2 시연 시나리오). 가상 서버·크롤러·서비스 DB·AI Agent에서 읽지 않는다.",
+        "base": "mock_notices_truth.json",
+        "modified": [truth_of(n, elig) for n in modified],
+        "added": [truth_of(n, elig) for n in added],
+        "hidden": list(SCENARIO_DAY2["hidden"]),
+        "expected_changes": {
+            "1001": ["apply_period", "attachments"],
+            "1006": ["eligibility", "required_documents"],
+            "1004": [],
+        },
+        "expected_new": [n["id"] for n in added],
+    })
+    return {"modified": len(modified), "added": len(added)}
 
 
 def _write(path: Path, data) -> None:

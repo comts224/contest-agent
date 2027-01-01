@@ -11,6 +11,12 @@ __pycache__/
 storage/
 storage_demo/
 
+# 시연 데이터 공유 파일(팀원 간 직접 전달, GitHub에 올리지 않음)
+*.dump
+storage_demo_attachments.zip
+contest-agent-demo-data/
+contest-agent-demo-data.zip
+
 # OS / 에디터
 .DS_Store
 Thumbs.db

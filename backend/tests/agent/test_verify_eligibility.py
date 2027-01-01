@@ -52,4 +52,4 @@ def test_verify_cases(name, items, profile, expected):
 
 
 def test_engine_version():
-    assert ENGINE_VERSION == "elig-r5"
+    assert ENGINE_VERSION == "elig-r6"
